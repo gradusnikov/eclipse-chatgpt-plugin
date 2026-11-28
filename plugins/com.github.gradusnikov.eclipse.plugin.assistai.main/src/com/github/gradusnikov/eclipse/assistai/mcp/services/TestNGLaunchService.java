@@ -1,13 +1,18 @@
 package com.github.gradusnikov.eclipse.assistai.mcp.services;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Deque;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.regex.Pattern;
+import java.util.regex.PatternSyntaxException;
 
 import org.eclipse.core.resources.IFile;
 import org.eclipse.core.resources.IProject;
@@ -22,6 +27,8 @@ import org.eclipse.debug.core.ILaunchConfigurationType;
 import org.eclipse.debug.core.ILaunchConfigurationWorkingCopy;
 import org.eclipse.debug.core.ILaunchManager;
 import org.eclipse.e4.core.di.annotations.Creatable;
+import org.eclipse.jdt.core.IAnnotatable;
+import org.eclipse.jdt.core.IAnnotation;
 import org.eclipse.jdt.core.ICompilationUnit;
 import org.eclipse.jdt.core.IJavaProject;
 import org.eclipse.jdt.core.IMethod;
@@ -36,6 +43,7 @@ import org.eclipse.jdt.core.dom.ASTParser;
 import org.eclipse.jdt.core.dom.ASTRequestor;
 import org.eclipse.jdt.core.dom.ASTVisitor;
 import org.eclipse.jdt.core.dom.AbstractTypeDeclaration;
+import org.eclipse.jdt.core.dom.Annotation;
 import org.eclipse.jdt.core.dom.ArrayInitializer;
 import org.eclipse.jdt.core.dom.CompilationUnit;
 import org.eclipse.jdt.core.dom.Expression;
@@ -167,7 +175,7 @@ public class TestNGLaunchService
 
             return TestNGLaunchConfigurationResponse.success( name, created, project, target.type().name(),
                     target.classes(), target.methods(), target.packages(), target.suites(), target.groups(),
-                    target.groupClasses() );
+                    target.groupClasses(), target.dependencies(), target.unresolvedDependencies() );
         }
         catch ( Rejected e )
         {
@@ -188,11 +196,21 @@ public class TestNGLaunchService
      * What is to run, already in the form it is written to the configuration.
      *
      * @param classMethods {@code ALL_CLASS_METHODS}: class to {@code ';'}-joined method names
+     * @param dependencies the {@code Class.method} tests added because the target depends on them
+     * @param unresolvedDependencies dependency entries that name no test in the project
      */
     private record Target( TestNGLaunchType type, String defaultName, List<String> classes, List<String> methods,
             List<String> packages, List<String> suites, List<String> groups, List<String> groupClasses,
-            Map<String, String> classMethods )
+            Map<String, String> classMethods, List<String> dependencies, List<String> unresolvedDependencies )
     {
+        /** A target that resolves no dependencies: package, suite and group runs, as in the IDE. */
+        Target( TestNGLaunchType type, String defaultName, List<String> classes, List<String> methods,
+                List<String> packages, List<String> suites, List<String> groups, List<String> groupClasses,
+                Map<String, String> classMethods )
+        {
+            this( type, defaultName, classes, methods, packages, suites, groups, groupClasses, classMethods,
+                    List.of(), List.of() );
+        }
     }
 
     private Target resolveTarget( IJavaProject javaProject, String className, String methodName, String packageName,
@@ -226,17 +244,57 @@ public class TestNGLaunchService
         return groupTarget( javaProject, groups );
     }
 
-    /** Upstream {@code launchTypeConfiguration}: named after the simple class name. */
-    private Target classTarget( IJavaProject javaProject, String className ) throws Rejected, JavaModelException
+    /**
+     * Upstream {@code launchTypeConfiguration}: named after the simple class name. When the
+     * class's tests depend on others ({@code launchTypeBasedConfiguration}), the classes
+     * declaring those are added too - a CLASS run runs whole classes - and
+     * {@code ALL_CLASS_METHODS} records the closure of every method, as upstream writes it.
+     */
+    private Target classTarget( IJavaProject javaProject, String className ) throws Rejected, CoreException
     {
         IType type = findTestType( javaProject, className );
-        return new Target( TestNGLaunchType.CLASS, type.getElementName(), List.of( type.getFullyQualifiedName() ),
-                List.of(), List.of(), List.of(), List.of(), List.of(), Map.of() );
+        String fqn = type.getFullyQualifiedName();
+        if ( !mayDeclareDependencies( type ) )
+        {
+            return new Target( TestNGLaunchType.CLASS, type.getElementName(), List.of( fqn ), List.of(), List.of(),
+                    List.of(), List.of(), List.of(), Map.of() );
+        }
+        // Upstream starts from every method the class declares; inherited source methods are
+        // started from too, so a dependency declared in a test base class is not missed.
+        // Binary superclasses - java.lang.Object at the least - declare no tests.
+        Set<String> names = new LinkedHashSet<>();
+        for ( IType t : typeAndSuperclasses( type ) )
+        {
+            if ( t.isBinary() )
+            {
+                continue;
+            }
+            for ( IMethod m : t.getMethods() )
+            {
+                if ( !m.isConstructor() )
+                {
+                    names.add( m.getElementName() );
+                }
+            }
+        }
+        List<TestRef> starts = names.stream().map( n -> new TestRef( fqn, n ) ).toList();
+        Closure closure = resolveClosure( javaProject, starts );
+        List<String> dependencies = closure.tests().stream().filter( r -> !r.className().equals( fqn ) )
+                .map( TestRef::toString ).toList();
+        Map<String, List<String>> byClass = byClass( closure.tests() );
+        return new Target( TestNGLaunchType.CLASS, type.getElementName(), List.copyOf( byClass.keySet() ), List.of(),
+                List.of(), List.of(), List.of(), List.of(), joined( byClass ), dependencies, closure.unresolved() );
     }
 
-    /** Upstream {@code launchMethodBasedConfiguration}: named {@code Class.method}. */
+    /**
+     * Upstream {@code launchMethodBasedConfiguration}: named {@code Class.method}. Every test
+     * the method depends on, transitively, through {@code dependsOnMethods} or
+     * {@code dependsOnGroups}, is added to the same configuration, as upstream's
+     * {@code launchMethodConfiguration} adds them: TestNG only orders and checks the methods
+     * it is given, so a method run without its dependencies runs nothing at all.
+     */
     private Target methodTarget( IJavaProject javaProject, String className, String methodName )
-            throws Rejected, JavaModelException
+            throws Rejected, CoreException
     {
         IType type = findTestType( javaProject, className );
         // TestNG selects methods by name alone, so a JDT-style "name(params)" is reduced to the name.
@@ -249,8 +307,30 @@ public class TestNGLaunchService
                             + "' or its superclasses." ) );
         }
         String fqn = type.getFullyQualifiedName();
-        return new Target( TestNGLaunchType.METHOD, type.getTypeQualifiedName() + "." + method, List.of( fqn ),
-                List.of( method ), List.of(), List.of(), List.of(), List.of(), Map.of( fqn, method ) );
+        String name = type.getTypeQualifiedName() + "." + method;
+        TestRef start = new TestRef( fqn, method );
+        Closure closure = mayDeclareDependencies( type ) ? resolveClosure( javaProject, List.of( start ) )
+                : new Closure( List.of( start ), List.of() );
+        Map<String, List<String>> byClass = byClass( closure.tests() );
+        List<String> methods = closure.tests().stream().map( TestRef::method ).toList();
+        List<String> dependencies = closure.tests().stream().skip( 1 ).map( TestRef::toString ).toList();
+        return new Target( TestNGLaunchType.METHOD, name, List.copyOf( byClass.keySet() ), methods, List.of(),
+                List.of(), List.of(), List.of(), joined( byClass ), dependencies, closure.unresolved() );
+    }
+
+    private static Map<String, List<String>> byClass( List<TestRef> tests )
+    {
+        Map<String, List<String>> byClass = new LinkedHashMap<>();
+        tests.forEach( r -> byClass.computeIfAbsent( r.className(), k -> new ArrayList<>() ).add( r.method() ) );
+        return byClass;
+    }
+
+    /** {@code ALL_CLASS_METHODS} form, as upstream's {@code ConfigurationHelper.toClassMethodsMap} joins it. */
+    private static Map<String, String> joined( Map<String, List<String>> byClass )
+    {
+        Map<String, String> joined = new LinkedHashMap<>();
+        byClass.forEach( ( c, ms ) -> joined.put( c, String.join( ";", ms ) ) );
+        return joined;
     }
 
     /** Upstream {@code launchPackageConfiguration}: named {@code "package " + name}. */
@@ -517,7 +597,7 @@ public class TestNGLaunchService
         return null;
     }
 
-    // --- groups ---
+    // --- groups and dependencies ---
 
     /** Comma-separated, as upstream's {@code StringUtils.stringToList} splits; order kept, duplicates dropped. */
     private static List<String> splitGroups( String groups )
@@ -536,6 +616,291 @@ public class TestNGLaunchService
     Map<String, Set<String>> findGroupDeclaringClasses( IJavaProject javaProject ) throws CoreException
     {
         Map<String, Set<String>> result = new LinkedHashMap<>();
+        for ( TestClassInfo info : buildDependencyIndex( javaProject ).values() )
+        {
+            if ( !info.concrete )
+            {
+                continue;
+            }
+            Set<String> groups = new LinkedHashSet<>( info.groups );
+            info.methods.values().forEach( m -> groups.addAll( m.groups ) );
+            groups.forEach( g -> result.computeIfAbsent( g, k -> new TreeSet<>() ).add( info.name ) );
+        }
+        return result;
+    }
+
+    /** One test method in the class it is run in: the unit a dependency closure is made of. */
+    record TestRef( String className, String method )
+    {
+        @Override
+        public String toString()
+        {
+            return className + "." + method;
+        }
+    }
+
+    /**
+     * A dependency closure: the tests to run, those asked for first, then each dependency in
+     * the order it was reached; and the entries that named no test.
+     */
+    record Closure( List<TestRef> tests, List<String> unresolved )
+    {
+    }
+
+    /**
+     * Every test that {@code starts} depend on, transitively, through {@code dependsOnMethods}
+     * and {@code dependsOnGroups} - upstream's {@code findMethodTransitiveClosure} over
+     * {@code DependencyInfo}, which TestNG for Eclipse runs before a method or class launch.
+     * Three points go beyond upstream, each a rule TestNG itself applies at run time:
+     * class-level {@code @Test} attributes apply to the class's methods; a
+     * {@code dependsOnMethods} entry may be a regular expression ({@code "init.*"}); and a
+     * dependency inherited from a superclass is recorded under the class being run, not under
+     * the (often abstract) class declaring it, which TestNG could not instantiate.
+     */
+    Closure resolveClosure( IJavaProject javaProject, List<TestRef> starts ) throws CoreException
+    {
+        Map<String, TestClassInfo> index = buildDependencyIndex( javaProject );
+        Map<String, Set<TestRef>> groupMembers = groupMembers( index );
+        Map<String, IType> types = new HashMap<>();
+        LinkedHashSet<TestRef> result = new LinkedHashSet<>( starts );
+        Deque<TestRef> work = new ArrayDeque<>( starts );
+        Set<String> unresolved = new LinkedHashSet<>();
+        while ( !work.isEmpty() )
+        {
+            TestRef ref = work.poll();
+            IType type = types.computeIfAbsent( ref.className(), c -> findType( javaProject, c ) );
+            if ( type == null )
+            {
+                continue;
+            }
+            List<String> dependsOnMethods = new ArrayList<>();
+            List<String> dependsOnGroups = new ArrayList<>();
+            IType declaring = declaringType( type, ref.method() );
+            TestClassInfo info = declaring == null ? null : index.get( declaring.getFullyQualifiedName() );
+            if ( info != null )
+            {
+                dependsOnMethods.addAll( info.dependsOnMethods );
+                dependsOnGroups.addAll( info.dependsOnGroups );
+                TestMethodInfo method = info.methods.get( ref.method() );
+                if ( method != null )
+                {
+                    dependsOnMethods.addAll( method.dependsOnMethods );
+                    dependsOnGroups.addAll( method.dependsOnGroups );
+                }
+            }
+            for ( String entry : dependsOnMethods )
+            {
+                List<TestRef> found = resolveMethodDependency( javaProject, type, entry );
+                if ( found.isEmpty() )
+                {
+                    unresolved.add( ref + " dependsOnMethods '" + entry + "'" );
+                }
+                for ( TestRef dependency : found )
+                {
+                    if ( !dependency.equals( ref ) && result.add( dependency ) )
+                    {
+                        work.add( dependency );
+                    }
+                }
+            }
+            for ( String group : dependsOnGroups )
+            {
+                Set<TestRef> members = groupMembers.getOrDefault( group, Set.of() );
+                if ( members.isEmpty() )
+                {
+                    unresolved.add( ref + " dependsOnGroups '" + group + "'" );
+                }
+                for ( TestRef dependency : members )
+                {
+                    if ( result.add( dependency ) )
+                    {
+                        work.add( dependency );
+                    }
+                }
+            }
+        }
+        return new Closure( List.copyOf( result ), List.copyOf( unresolved ) );
+    }
+
+    /**
+     * Upstream's {@code JDTUtil.fuzzyFindMethodInProject}: {@code com.x.Other.m} names a
+     * method of another class, a plain name one of the class being run or its superclasses.
+     * When neither matches, the entry is tried as the regular expression TestNG also accepts,
+     * against the names of that hierarchy's TestNG tests.
+     */
+    private static List<TestRef> resolveMethodDependency( IJavaProject javaProject, IType context, String entry )
+            throws JavaModelException
+    {
+        String name = entry.trim();
+        int dot = name.lastIndexOf( '.' );
+        if ( dot > 0 )
+        {
+            IType other = findType( javaProject, name.substring( 0, dot ) );
+            String method = name.substring( dot + 1 );
+            if ( other != null )
+            {
+                return declaresOrInheritsMethod( other, method )
+                        ? List.of( new TestRef( other.getFullyQualifiedName(), method ) )
+                        : List.of();
+            }
+        }
+        if ( declaresOrInheritsMethod( context, name ) )
+        {
+            return List.of( new TestRef( context.getFullyQualifiedName(), name ) );
+        }
+        Pattern pattern;
+        try
+        {
+            pattern = Pattern.compile( name );
+        }
+        catch ( PatternSyntaxException e )
+        {
+            return List.of();
+        }
+        Set<String> matches = new LinkedHashSet<>();
+        for ( IType t : typeAndSuperclasses( context ) )
+        {
+            boolean classIsTest = hasTestAnnotation( t );
+            for ( IMethod m : t.getMethods() )
+            {
+                if ( ( classIsTest || hasTestAnnotation( m ) ) && pattern.matcher( m.getElementName() ).matches() )
+                {
+                    matches.add( m.getElementName() );
+                }
+            }
+        }
+        return matches.stream().map( m -> new TestRef( context.getFullyQualifiedName(), m ) ).toList();
+    }
+
+    /** Group name to the tests in it, from method and class-level {@code groups} of concrete classes. */
+    private static Map<String, Set<TestRef>> groupMembers( Map<String, TestClassInfo> index )
+    {
+        Map<String, Set<TestRef>> members = new LinkedHashMap<>();
+        for ( TestClassInfo info : index.values() )
+        {
+            if ( !info.concrete )
+            {
+                continue;
+            }
+            for ( String group : info.groups )
+            {
+                for ( String method : info.publicMethods )
+                {
+                    members.computeIfAbsent( group, k -> new LinkedHashSet<>() ).add( new TestRef( info.name, method ) );
+                }
+            }
+            info.methods.forEach( ( method, m ) -> m.groups.forEach( group -> members
+                    .computeIfAbsent( group, k -> new LinkedHashSet<>() ).add( new TestRef( info.name, method ) ) ) );
+        }
+        return members;
+    }
+
+    /**
+     * Whether the type or a superclass says {@code dependsOn} anywhere in its source - the
+     * cheap test that spares a launch without dependencies the project scan, as upstream's
+     * {@code methodHasDependencies} and {@code findDependsOnMethodsOrGroups} spare it.
+     */
+    private static boolean mayDeclareDependencies( IType type ) throws JavaModelException
+    {
+        for ( IType t : typeAndSuperclasses( type ) )
+        {
+            ICompilationUnit unit = t.getCompilationUnit();
+            String source = unit == null ? null : unit.getSource();
+            if ( source != null && source.contains( "dependsOn" ) )
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static List<IType> typeAndSuperclasses( IType type ) throws JavaModelException
+    {
+        List<IType> types = new ArrayList<>();
+        types.add( type );
+        types.addAll( Arrays.asList( type.newSupertypeHierarchy( null ).getAllSuperclasses( type ) ) );
+        return types;
+    }
+
+    /** The class, the type itself or a superclass, that declares the named method. */
+    private static IType declaringType( IType type, String methodName ) throws JavaModelException
+    {
+        for ( IType t : typeAndSuperclasses( type ) )
+        {
+            if ( hasMethodNamed( t, methodName ) )
+            {
+                return t;
+            }
+        }
+        return null;
+    }
+
+    /** A source or binary type by fully qualified name; {@code $} for nested types is accepted too. */
+    private static IType findType( IJavaProject javaProject, String name )
+    {
+        try
+        {
+            IType type = javaProject.findType( name.replace( '$', '.' ) );
+            return type != null && type.exists() ? type : null;
+        }
+        catch ( JavaModelException e )
+        {
+            return null;
+        }
+    }
+
+    private static boolean hasTestAnnotation( IAnnotatable element ) throws JavaModelException
+    {
+        for ( IAnnotation annotation : element.getAnnotations() )
+        {
+            String name = annotation.getElementName();
+            if ( "Test".equals( name ) || TESTNG_TEST_ANNOTATION.equals( name ) )
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * What the TestNG {@code @Test} annotations of one class declare: the class-level
+     * {@code groups}/{@code dependsOnMethods}/{@code dependsOnGroups}, and the method-level
+     * ones by method name.
+     */
+    static final class TestClassInfo
+    {
+        final String name;
+        final boolean concrete;
+        final Set<String> groups = new LinkedHashSet<>();
+        final List<String> dependsOnMethods = new ArrayList<>();
+        final List<String> dependsOnGroups = new ArrayList<>();
+        /** With a class-level {@code @Test}, its public methods are tests in its groups. */
+        final List<String> publicMethods = new ArrayList<>();
+        final Map<String, TestMethodInfo> methods = new LinkedHashMap<>();
+
+        TestClassInfo( String name, boolean concrete )
+        {
+            this.name = name;
+            this.concrete = concrete;
+        }
+    }
+
+    static final class TestMethodInfo
+    {
+        final Set<String> groups = new LinkedHashSet<>();
+        final List<String> dependsOnMethods = new ArrayList<>();
+        final List<String> dependsOnGroups = new ArrayList<>();
+    }
+
+    /**
+     * Class binary name to what its TestNG annotations declare, for every class across the
+     * project and the projects it requires whose source says {@code groups} or
+     * {@code dependsOn} - upstream's {@code DependencyInfo}, read from the AST with bindings
+     * so that a constant used as a group name resolves to its value.
+     */
+    Map<String, TestClassInfo> buildDependencyIndex( IJavaProject javaProject ) throws CoreException
+    {
+        Map<String, TestClassInfo> result = new LinkedHashMap<>();
         for ( IJavaProject project : projectAndRequired( javaProject ) )
         {
             List<ICompilationUnit> units = new ArrayList<>();
@@ -549,9 +914,9 @@ public class TestNGLaunchService
                 {
                     for ( ICompilationUnit unit : ( (IPackageFragment) child ).getCompilationUnits() )
                     {
-                        // Cheap pre-filter: a unit that never says "groups" declares none.
+                        // Cheap pre-filter: a unit that says neither declares no group or dependency.
                         String source = unit.getSource();
-                        if ( source != null && source.contains( "groups" ) )
+                        if ( source != null && ( source.contains( "groups" ) || source.contains( "dependsOn" ) ) )
                         {
                             units.add( unit );
                         }
@@ -570,7 +935,7 @@ public class TestNGLaunchService
                 @Override
                 public void acceptAST( ICompilationUnit source, CompilationUnit ast )
                 {
-                    ast.accept( new GroupCollector( result ) );
+                    ast.accept( new TestAnnotationCollector( result ) );
                 }
             }, null );
         }
@@ -593,62 +958,106 @@ public class TestNGLaunchService
         return projects;
     }
 
-    /** Collects the groups of TestNG {@code @Test} annotations into their concrete enclosing class. */
-    private static final class GroupCollector extends ASTVisitor
+    /** Collects the attributes of TestNG {@code @Test} annotations, class by class. */
+    private static final class TestAnnotationCollector extends ASTVisitor
     {
-        private final Map<String, Set<String>> result;
+        private final Map<String, TestClassInfo> result;
 
-        GroupCollector( Map<String, Set<String>> result )
+        TestAnnotationCollector( Map<String, TestClassInfo> result )
         {
             this.result = result;
         }
 
         @Override
-        public boolean visit( NormalAnnotation node )
+        public boolean visit( TypeDeclaration type )
         {
-            ASTNode parent = node.getParent();
-            if ( !( parent instanceof MethodDeclaration || parent instanceof TypeDeclaration )
-                    || !isTestNGTest( node ) )
+            if ( type.isInterface() )
             {
-                return false;
+                return true;
             }
-            TypeDeclaration declaringType = enclosingType( node );
-            if ( declaringType == null || declaringType.isInterface()
-                    || Modifier.isAbstract( declaringType.getModifiers() ) )
-            {
-                return false;
-            }
-            String className = binaryName( declaringType );
+            String className = binaryName( type );
             if ( className == null )
             {
-                return false;
+                return true;
             }
-            for ( Object o : node.values() )
+            TestClassInfo info = new TestClassInfo( className, !Modifier.isAbstract( type.getModifiers() ) );
+            Annotation classTest = testAnnotation( type.modifiers() );
+            if ( classTest != null )
+            {
+                read( classTest, info.groups, info.dependsOnMethods, info.dependsOnGroups );
+            }
+            for ( MethodDeclaration method : type.getMethods() )
+            {
+                String name = method.getName().getIdentifier();
+                if ( classTest != null && !method.isConstructor() && Modifier.isPublic( method.getModifiers() ) )
+                {
+                    info.publicMethods.add( name );
+                }
+                Annotation methodTest = testAnnotation( method.modifiers() );
+                if ( methodTest instanceof NormalAnnotation )
+                {
+                    TestMethodInfo m = info.methods.computeIfAbsent( name, k -> new TestMethodInfo() );
+                    read( methodTest, m.groups, m.dependsOnMethods, m.dependsOnGroups );
+                }
+            }
+            result.put( className, info );
+            return true;
+        }
+
+        private static Annotation testAnnotation( List<?> modifiers )
+        {
+            for ( Object modifier : modifiers )
+            {
+                if ( modifier instanceof Annotation annotation && isTestNGTest( annotation ) )
+                {
+                    return annotation;
+                }
+            }
+            return null;
+        }
+
+        private static void read( Annotation annotation, Set<String> groups, List<String> dependsOnMethods,
+                List<String> dependsOnGroups )
+        {
+            if ( !( annotation instanceof NormalAnnotation normal ) )
+            {
+                return;
+            }
+            for ( Object o : normal.values() )
             {
                 MemberValuePair pair = (MemberValuePair) o;
-                if ( "groups".equals( pair.getName().getIdentifier() ) )
+                switch ( pair.getName().getIdentifier() )
                 {
-                    for ( String value : groupValues( pair.getValue() ) )
+                    case "groups" -> groups.addAll( split( pair.getValue() ) );
+                    case "dependsOnGroups" -> dependsOnGroups.addAll( split( pair.getValue() ) );
+                    case "dependsOnMethods" -> dependsOnMethods.addAll( split( pair.getValue() ) );
+                    default -> { }
+                }
+            }
+        }
+
+        /** The values of a string or string-array member, each also split on commas as TestNG splits them. */
+        private static List<String> split( Expression value )
+        {
+            List<String> names = new ArrayList<>();
+            for ( String v : values( value ) )
+            {
+                for ( String part : v.split( "," ) )
+                {
+                    if ( !part.isBlank() )
                     {
-                        for ( String group : value.split( "," ) )
-                        {
-                            String g = group.trim();
-                            if ( !g.isEmpty() )
-                            {
-                                result.computeIfAbsent( g, k -> new TreeSet<>() ).add( className );
-                            }
-                        }
+                        names.add( part.trim() );
                     }
                 }
             }
-            return false;
+            return names;
         }
 
         /**
          * The resolved annotation type when bindings resolve; otherwise upstream's own test,
          * a type name of {@code Test} or ending in {@code .Test}.
          */
-        private static boolean isTestNGTest( NormalAnnotation node )
+        private static boolean isTestNGTest( Annotation node )
         {
             IAnnotationBinding binding = node.resolveAnnotationBinding();
             if ( binding != null && binding.getAnnotationType() != null )
@@ -659,7 +1068,7 @@ public class TestNGLaunchService
             return "Test".equals( name ) || name.endsWith( ".Test" );
         }
 
-        private static List<String> groupValues( Expression value )
+        private static List<String> values( Expression value )
         {
             List<String> values = new ArrayList<>();
             if ( value instanceof ArrayInitializer array )
@@ -690,18 +1099,6 @@ public class TestNGLaunchService
             }
         }
 
-        private static TypeDeclaration enclosingType( ASTNode node )
-        {
-            for ( ASTNode n = node.getParent(); n != null; n = n.getParent() )
-            {
-                if ( n instanceof AbstractTypeDeclaration type )
-                {
-                    return type instanceof TypeDeclaration td ? td : null;
-                }
-            }
-            return null;
-        }
-
         /** The name TestNG loads the class by, {@code $} for nested classes as JDT's {@code IType} spells it. */
         private static String binaryName( TypeDeclaration type )
         {
@@ -709,6 +1106,10 @@ public class TestNGLaunchService
             if ( binding != null && binding.getBinaryName() != null )
             {
                 return binding.getBinaryName();
+            }
+            if ( type.isLocalTypeDeclaration() )
+            {
+                return null;
             }
             StringBuilder name = new StringBuilder( type.getName().getIdentifier() );
             ASTNode n = type.getParent();

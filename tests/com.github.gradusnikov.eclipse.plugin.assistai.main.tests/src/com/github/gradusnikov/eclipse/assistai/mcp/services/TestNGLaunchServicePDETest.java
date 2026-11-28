@@ -138,6 +138,8 @@ public class TestNGLaunchServicePDETest
 
                     public @interface Test {
                         String[] groups() default {};
+                        String[] dependsOnMethods() default {};
+                        String[] dependsOnGroups() default {};
                     }
                     """ );
         }
@@ -216,6 +218,7 @@ public class TestNGLaunchServicePDETest
                 public class SubTest extends AbstractBase {
                 }
                 """ );
+        writeDependencyFixtures( source.getFolder( "deps" ) );
         write( project.getFile( "testng.xml" ), """
                 <!DOCTYPE suite SYSTEM "https://testng.org/testng-1.0.dtd">
                 <suite name="fixture">
@@ -387,6 +390,68 @@ public class TestNGLaunchServicePDETest
         assertFalse( groups.containsKey( "abstract-only" ), "abstract classes cannot be instantiated by TestNG" );
     }
 
+    // --- dependency resolution, also without TestNG for Eclipse ---
+
+    @Test
+    public void dependsOnMethodsIsFollowedTransitively() throws Exception
+    {
+        TestNGLaunchService.Closure closure = closureOf( "deps.ChainTest", "c" );
+
+        assertEquals( List.of( "deps.ChainTest.c", "deps.ChainTest.b", "deps.ChainTest.a" ), names( closure ),
+                "the method asked for first, then each dependency as reached; unrelated tests stay out" );
+        assertTrue( closure.unresolved().isEmpty(), closure.unresolved().toString() );
+    }
+
+    @Test
+    public void dependsOnGroupsAddsTheGroupsTestsFromOtherClasses() throws Exception
+    {
+        assertEquals( List.of( "deps.ChainTest.d", "deps.SetupTest.s1" ), names( closureOf( "deps.ChainTest", "d" ) ) );
+    }
+
+    @Test
+    public void aQualifiedDependencyNamesAMethodOfAnotherClass() throws Exception
+    {
+        assertEquals( List.of( "deps.ChainTest.e", "deps.OtherTest.x" ), names( closureOf( "deps.ChainTest", "e" ) ),
+                "OtherTest declares no group or dependency of its own and is still found" );
+    }
+
+    @Test
+    public void aDependencyMayBeARegularExpression() throws Exception
+    {
+        assertEquals( List.of( "deps.ChainTest.f", "deps.ChainTest.initOne", "deps.ChainTest.initTwo" ),
+                names( closureOf( "deps.ChainTest", "f" ) ) );
+    }
+
+    @Test
+    public void classLevelDependenciesApplyToTheClassMethods() throws Exception
+    {
+        assertEquals( List.of( "deps.ClassLevelTest.y", "deps.SetupTest.s1" ),
+                names( closureOf( "deps.ClassLevelTest", "y" ) ) );
+    }
+
+    @Test
+    public void anInheritedDependencyIsRunInTheConcreteClass() throws Exception
+    {
+        assertEquals( List.of( "deps.DepSub.child", "deps.DepSub.base" ), names( closureOf( "deps.DepSub", "child" ) ),
+                "TestNG cannot instantiate the abstract class that declares them" );
+    }
+
+    @Test
+    public void aCycleEnds() throws Exception
+    {
+        assertEquals( List.of( "deps.CycleTest.p", "deps.CycleTest.q" ), names( closureOf( "deps.CycleTest", "p" ) ) );
+    }
+
+    @Test
+    public void anUnresolvedDependencyIsReportedNotFatal() throws Exception
+    {
+        TestNGLaunchService.Closure closure = closureOf( "deps.ChainTest", "g" );
+
+        assertEquals( List.of( "deps.ChainTest.g" ), names( closure ) );
+        assertEquals( List.of( "deps.ChainTest.g dependsOnMethods 'missing'",
+                "deps.ChainTest.g dependsOnGroups 'nobody'" ), closure.unresolved() );
+    }
+
     // --- with TestNG for Eclipse (./mvnw verify -Ptestng) ---
 
     @Test
@@ -551,7 +616,257 @@ public class TestNGLaunchServicePDETest
                 "both CalcTest methods ran: " + run.stdout().text() );
     }
 
+    @Test
+    public void aMethodTargetCarriesItsDependencies() throws Exception
+    {
+        assumeTestNG();
+        configsToDelete.add( "ChainTest.d" );
+
+        TestNGLaunchConfigurationResponse response = service.createLaunchConfiguration( PROJECT, "deps.ChainTest",
+                "d", null, null, null, null, null, null );
+
+        assertTrue( response.diagnostics().isEmpty(), response.summaryText() );
+        assertEquals( "ChainTest.d", response.configurationName(), "named after the method asked for" );
+        assertEquals( List.of( "deps.SetupTest.s1" ), response.dependencies() );
+        ILaunchConfiguration config = find( "ChainTest.d" );
+        assertEquals( 4, config.getAttribute( P + "TYPE", -1 ) );
+        assertEquals( List.of( "deps.ChainTest", "deps.SetupTest" ), config.getAttribute( P + "CLASS_TEST_LIST", List.of() ) );
+        assertEquals( List.of( "d", "s1" ), config.getAttribute( P + "METHOD_TEST_LIST", List.of() ) );
+        assertEquals( Map.of( "deps.ChainTest", "d", "deps.SetupTest", "s1" ),
+                config.getAttribute( P + "ALL_CLASS_METHODS", Map.of() ) );
+    }
+
+    @Test
+    public void aClassTargetAddsTheClassesItsTestsDependOn() throws Exception
+    {
+        assumeTestNG();
+        configsToDelete.add( "ChainTest" );
+
+        TestNGLaunchConfigurationResponse response = service.createLaunchConfiguration( PROJECT, "deps.ChainTest",
+                null, null, null, null, null, null, null );
+
+        assertTrue( response.diagnostics().isEmpty(), response.summaryText() );
+        assertEquals( List.of( "deps.SetupTest.s1", "deps.OtherTest.x" ), response.dependencies() );
+        assertEquals( List.of( "deps.ChainTest", "deps.SetupTest", "deps.OtherTest" ),
+                find( "ChainTest" ).getAttribute( P + "CLASS_TEST_LIST", List.of() ) );
+        assertFalse( response.unresolvedDependencies().isEmpty(), "g's dependencies are reported" );
+    }
+
+    /**
+     * Upstream's {@code launchMethodConfiguration} on a method with dependencies, against
+     * ours. Upstream collects the methods in a {@code HashSet}, so its list order - and the
+     * method its configuration is named after - is arbitrary: lists and the
+     * {@code ';'}-joined method lists are compared as sets, and its configuration is found
+     * as the one new TestNG configuration.
+     */
+    @Test
+    public void dependenciesMatchTheOnesUpstreamAdds() throws Exception
+    {
+        assumeTestNG();
+        Class<?> launchUtil = Platform.getBundle( "org.testng.eclipse" ).loadClass( "org.testng.eclipse.util.LaunchUtil" );
+        IMethod c = javaProject.findType( "deps.ChainTest" ).getMethod( "c", new String[0] );
+        Set<String> before = new TreeSet<>();
+        for ( ILaunchConfiguration config : launchManager().getLaunchConfigurations() )
+        {
+            before.add( config.getName() );
+        }
+
+        // Upstream computes dependencies under a progress dialog on the active shell, so it
+        // must be called from the UI thread, as the IDE's own action is.
+        assumeTrue( PlatformUI.isWorkbenchRunning(), "upstream's dependency search needs a workbench" );
+        Throwable[] failure = new Throwable[1];
+        PlatformUI.getWorkbench().getDisplay().syncExec( () -> {
+            try
+            {
+                launchUtil.getMethod( "launchMethodConfiguration", IJavaProject.class, IMethod.class, String.class )
+                        .invoke( null, javaProject, c, ILaunchManager.RUN_MODE );
+            }
+            catch ( Throwable t )
+            {
+                failure[0] = t;
+            }
+        } );
+        if ( failure[0] != null )
+        {
+            throw new AssertionError( "upstream launchMethodConfiguration failed", failure[0] );
+        }
+        ILaunchConfiguration theirs = null;
+        for ( int i = 0; i < 100 && theirs == null; i++ )
+        {
+            for ( ILaunchConfiguration config : launchManager().getLaunchConfigurations() )
+            {
+                if ( !before.contains( config.getName() ) && TESTNG_TYPE_ID.equals( config.getType().getIdentifier() ) )
+                {
+                    theirs = config;
+                }
+            }
+            Thread.sleep( 100 );
+        }
+        assertNotNull( theirs, "upstream saved no configuration" );
+        String name = theirs.getName();
+        configsToDelete.add( name );
+        Map<String, Object> theirAttributes = normalized( theirs.getAttributes() );
+        terminateLaunches();
+        theirs.delete();
+
+        TestNGLaunchConfigurationResponse response = service.createLaunchConfiguration( PROJECT, "deps.ChainTest",
+                "c", null, null, null, name, null, null );
+
+        assertTrue( response.diagnostics().isEmpty(), response.summaryText() );
+        assertEquals( theirAttributes, normalized( find( name ).getAttributes() ) );
+    }
+
+    @Test
+    public void aDependentMethodRunsWithItsDependencies() throws Exception
+    {
+        assumeTestNG();
+        configsToDelete.add( "ChainTest.c" );
+        Path markers = Files.createTempDirectory( "testng-markers" );
+        TestNGLaunchConfigurationResponse created = service.createLaunchConfiguration( PROJECT, "deps.ChainTest", "c",
+                null, null, null, null, "-Dassistai.marker.dir=" + markers, null );
+        assertTrue( created.diagnostics().isEmpty(), created.summaryText() );
+        assumeTrue( activateWorkbenchWindow(),
+                "No active workbench window, so TestNG for Eclipse has no result view to run against" );
+
+        LaunchResponse run = launchService.launchConfiguration( created.configurationName(), "run", 120 );
+
+        assertEquals( Integer.valueOf( 0 ), run.exitCode(), run.summaryText() + "\n" + run.stderr().text() );
+        assertTrue( Files.exists( markers.resolve( "a" ) ) && Files.exists( markers.resolve( "b" ) )
+                && Files.exists( markers.resolve( "c" ) ), "c ran after a and b" );
+        assertFalse( Files.exists( markers.resolve( "unrelated" ) ), "nothing else in the class ran" );
+    }
+
     // --- helpers ---
+
+    private TestNGLaunchService.Closure closureOf( String className, String method ) throws Exception
+    {
+        return service.resolveClosure( javaProject, List.of( new TestNGLaunchService.TestRef( className, method ) ) );
+    }
+
+    private static List<String> names( TestNGLaunchService.Closure closure )
+    {
+        return closure.tests().stream().map( TestNGLaunchService.TestRef::toString ).toList();
+    }
+
+    /** Lists as sets and {@code ';'}-joined map values as sets, where upstream's order is arbitrary. */
+    private static Map<String, Object> normalized( Map<String, Object> attributes )
+    {
+        Map<String, Object> result = new TreeMap<>();
+        attributes.forEach( ( key, value ) -> {
+            if ( value instanceof List<?> list )
+            {
+                result.put( key, new TreeSet<>( list.stream().map( String::valueOf ).toList() ) );
+            }
+            else if ( value instanceof Map<?, ?> map )
+            {
+                Map<String, Set<String>> methods = new TreeMap<>();
+                map.forEach( ( k, v ) -> methods.put( String.valueOf( k ),
+                        new TreeSet<>( List.of( String.valueOf( v ).split( ";" ) ) ) ) );
+                result.put( key, methods );
+            }
+            else
+            {
+                result.put( key, value );
+            }
+        } );
+        return result;
+    }
+
+    /**
+     * Tests in their own package, so the package launch upstream runs in the parity check
+     * meets no {@code dependsOnGroups} - which would make it stop at a warning dialog.
+     */
+    private void writeDependencyFixtures( IFolder deps ) throws Exception
+    {
+        deps.create( IResource.NONE, true, monitor );
+        write( deps.getFile( "Marks.java" ), """
+                package deps;
+
+                final class Marks {
+                    // Leaves a file behind per test that ran, where the launch's VM arguments say.
+                    static void mark( String name ) {
+                        String dir = System.getProperty( "assistai.marker.dir" );
+                        if ( dir != null ) {
+                            try {
+                                java.nio.file.Files.createFile( java.nio.file.Path.of( dir, name ) );
+                            } catch ( java.io.IOException e ) {
+                                throw new java.io.UncheckedIOException( e );
+                            }
+                        }
+                    }
+                }
+                """ );
+        write( deps.getFile( "ChainTest.java" ), """
+                package deps;
+
+                import org.testng.annotations.Test;
+
+                public class ChainTest {
+                    @Test public void a() { Marks.mark( "a" ); }
+                    @Test(dependsOnMethods = "a") public void b() { Marks.mark( "b" ); }
+                    @Test(dependsOnMethods = { "b" }) public void c() { Marks.mark( "c" ); }
+                    @Test(dependsOnGroups = "setup") public void d() { }
+                    @Test(dependsOnMethods = "deps.OtherTest.x") public void e() { }
+                    @Test(dependsOnMethods = "init.*") public void f() { }
+                    @Test public void initOne() { }
+                    @Test public void initTwo() { }
+                    @Test(dependsOnMethods = "missing", dependsOnGroups = "nobody") public void g() { }
+                    @Test public void unrelated() { Marks.mark( "unrelated" ); }
+                }
+                """ );
+        write( deps.getFile( "SetupTest.java" ), """
+                package deps;
+
+                import org.testng.annotations.Test;
+
+                public class SetupTest {
+                    @Test(groups = "setup") public void s1() { }
+                }
+                """ );
+        write( deps.getFile( "OtherTest.java" ), """
+                package deps;
+
+                import org.testng.annotations.Test;
+
+                public class OtherTest {
+                    @Test public void x() { }
+                }
+                """ );
+        write( deps.getFile( "ClassLevelTest.java" ), """
+                package deps;
+
+                @org.testng.annotations.Test(dependsOnGroups = "setup")
+                public class ClassLevelTest {
+                    public void y() { }
+                }
+                """ );
+        write( deps.getFile( "DepBase.java" ), """
+                package deps;
+
+                import org.testng.annotations.Test;
+
+                public abstract class DepBase {
+                    @Test public void base() { }
+                    @Test(dependsOnMethods = "base") public void child() { }
+                }
+                """ );
+        write( deps.getFile( "DepSub.java" ), """
+                package deps;
+
+                public class DepSub extends DepBase {
+                }
+                """ );
+        write( deps.getFile( "CycleTest.java" ), """
+                package deps;
+
+                import org.testng.annotations.Test;
+
+                public class CycleTest {
+                    @Test(dependsOnMethods = "q") public void p() { }
+                    @Test(dependsOnMethods = "p") public void q() { }
+                }
+                """ );
+    }
 
     private interface Step
     {

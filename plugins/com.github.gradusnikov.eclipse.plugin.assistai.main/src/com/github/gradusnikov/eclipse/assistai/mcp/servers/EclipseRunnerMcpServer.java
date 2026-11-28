@@ -112,7 +112,7 @@ public class EclipseRunnerMcpServer
               + "For groups, the test classes declaring them in @Test(groups=...) are found in the project and the projects it requires, and reported as groupClasses. "
               + "If a TestNG configuration of the same name exists it is updated in place (created=false); a configuration of any other type with that name is never overwritten (RESOURCE_ALREADY_EXISTS). "
               + "Run the result with launchConfiguration(configurationName=...) and find it later with listLaunchConfigurations(typeFilter='testng'). "
-              + "Unlike the IDE action, dependsOnGroups/dependsOnMethods are not followed to add further classes.",
+              + "As in the IDE, a method or class target also gets every test it depends on, transitively, through dependsOnMethods and dependsOnGroups (across classes too), in the same configuration; these are listed in dependencies, and entries that name no test in unresolvedDependencies. Priority does not add tests - it only orders those selected.",
           type = "object", outputType = TestNGLaunchConfigurationResponse.class)
     public TestNGLaunchConfigurationResponse createTestNGLaunchConfiguration(
             @ToolParam(name = "projectName", description = "The Eclipse project containing the tests (use listProjects to find it)") String projectName,

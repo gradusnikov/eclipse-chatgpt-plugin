@@ -1374,7 +1374,7 @@ Sets the active Eclipse target platform from a .target file, waits for it to loa
 
 ### `createTestNGLaunchConfiguration`
 
-Creates and saves a TestNG launch configuration - the one Eclipse's 'Run As > TestNG Test' saves - without launching it. Requires the TestNG for Eclipse plug-in; without it nothing is saved and diagnostics carry TESTNG_LAUNCH_TYPE_MISSING. Give exactly one target: className (optionally with methodName), packageName, suiteFile, or groups. For groups, the test classes declaring them in @Test(groups=...) are found in the project and the projects it requires, and reported as groupClasses. If a TestNG configuration of the same name exists it is updated in place (created=false); a configuration of any other type with that name is never overwritten (RESOURCE_ALREADY_EXISTS). Run the result with launchConfiguration(configurationName=...) and find it later with listLaunchConfigurations(typeFilter='testng'). Unlike the IDE action, dependsOnGroups/dependsOnMethods are not followed to add further classes.
+Creates and saves a TestNG launch configuration - the one Eclipse's 'Run As > TestNG Test' saves - without launching it. Requires the TestNG for Eclipse plug-in; without it nothing is saved and diagnostics carry TESTNG_LAUNCH_TYPE_MISSING. Give exactly one target: className (optionally with methodName), packageName, suiteFile, or groups. For groups, the test classes declaring them in @Test(groups=...) are found in the project and the projects it requires, and reported as groupClasses. If a TestNG configuration of the same name exists it is updated in place (created=false); a configuration of any other type with that name is never overwritten (RESOURCE_ALREADY_EXISTS). Run the result with launchConfiguration(configurationName=...) and find it later with listLaunchConfigurations(typeFilter='testng'). As in the IDE, a method or class target also gets every test it depends on, transitively, through dependsOnMethods and dependsOnGroups (across classes too), in the same configuration; these are listed in dependencies, and entries that name no test in unresolvedDependencies. Priority does not add tests - it only orders those selected.
 
 | Parameter | Type | | Description |
 |---|---|---|---|
@@ -2651,6 +2651,8 @@ Reads the content of the given web page and returns it as markdown, together wit
 | `suites` | `String`[] |
 | `groups` | `String`[] |
 | `groupClasses` | `String`[] |
+| `dependencies` | `String`[] |
+| `unresolvedDependencies` | `String`[] |
 | `diagnostics` | [`Diagnostic`](#diagnostic)[] |
 | `summaryText` | `String` |
 

@@ -187,7 +187,8 @@ public class McpServerFactoryPDETest
     {
         McpServerFactory factory = new McpServerFactory( null, new OperationRegistry() );
         var saved = TestNGLaunchConfigurationResponse.success( "CalculatorTest", true, "Demo", "CLASS",
-                List.of( "com.example.CalculatorTest" ), List.of(), List.of(), List.of(), List.of(), List.of() );
+                List.of( "com.example.CalculatorTest" ), List.of(), List.of(), List.of(), List.of(), List.of(),
+                List.of(), List.of() );
 
         assertFalse( factory.createCallToolResult( saved ).isError() );
     }
