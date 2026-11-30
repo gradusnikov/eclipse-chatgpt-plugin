@@ -21,7 +21,11 @@ public class PreferenceConstants
     public static final String ASSISTAI_MCP_HTTP_AUTH_TOKEN_INITIALIZED = "AssistAIMcpHttpTokenInitialized";
     public static final String ASSISTAI_MCP_HTTP_ENABLED = "AssistAIMcpHttpEnabled";
     public static final String ASSISTAI_MCP_HTTP_TOOL_PREFIX = "AssistAIMcpHttpToolPrefix";
-    
+    // How tools declaring @Tool(confirm=...) are confirmed: a ConfirmationPolicy name.
+    public static final String ASSISTAI_MCP_CONFIRMATION_POLICY = "AssistAIMcpConfirmationPolicy";
+    // Seconds to wait for the user to answer a confirmation before refusing the call.
+    public static final String ASSISTAI_MCP_CONFIRMATION_TIMEOUT_SECONDS = "AssistAIMcpConfirmationTimeoutSeconds";
+
     // Code Completion preferences
     public static final String ASSISTAI_COMPLETION_ENABLED = "AssistAICompletionEnabled";
     public static final String ASSISTAI_COMPLETION_MODEL = "AssistAICompletionModel";

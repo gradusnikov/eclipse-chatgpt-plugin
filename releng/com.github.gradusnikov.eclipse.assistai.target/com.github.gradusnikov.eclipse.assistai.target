@@ -32,19 +32,19 @@
 				<dependency>
 					<groupId>com.fasterxml.jackson.core</groupId>
 					<artifactId>jackson-annotations</artifactId>
-					<version>2.21</version>
+					<version>2.22</version>
 					<type>jar</type>
 				</dependency>
 				<dependency>
 					<groupId>com.fasterxml.jackson.core</groupId>
 					<artifactId>jackson-core</artifactId>
-					<version>2.21.3</version>
+					<version>2.22.4</version>
 					<type>jar</type>
 				</dependency>
 				<dependency>
 					<groupId>com.fasterxml.jackson.core</groupId>
 					<artifactId>jackson-databind</artifactId>
-					<version>2.21.3</version>
+					<version>2.22.4</version>
 					<type>jar</type>
 				</dependency>
 				<dependency>
@@ -56,19 +56,19 @@
 				<dependency>
 					<groupId>io.modelcontextprotocol.sdk</groupId>
 					<artifactId>mcp-core</artifactId>
-					<version>2.0.0</version>
+					<version>2.2.0</version>
 					<type>jar</type>
 				</dependency>
 				<dependency>
 				    <groupId>io.modelcontextprotocol.sdk</groupId>
 				    <artifactId>mcp-json-jackson2</artifactId>
-				    <version>2.0.0</version>
+				    <version>2.2.0</version>
 				    <scope>compile</scope>
 				</dependency>				
 				<dependency>
 					<groupId>io.projectreactor</groupId>
 					<artifactId>reactor-core</artifactId>
-					<version>3.8.5</version>
+					<version>3.9.0</version>
 					<type>jar</type>
 				</dependency>
 				<dependency>

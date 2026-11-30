@@ -204,7 +204,7 @@ public class EclipseGitMcpServer
         return gitService.commit(projectName, message, flag(amend), flag(all));
     }
 
-    @Tool(name = "gitDiscardChanges", description = "Discards uncommitted modifications of tracked files by restoring their working-tree "
+    @Tool(name = "gitDiscardChanges", confirm = "Discard the uncommitted changes to {filePattern} in project {projectName}? They cannot be recovered.", description = "Discards uncommitted modifications of tracked files by restoring their working-tree "
             + "content from the index ('git checkout -- <path>'). Staged changes and untracked files are left alone. Paths are relative to the "
             + "Eclipse project and may be comma-separated; '.' covers the whole project. This cannot be undone, so gitStash first when in doubt. "
             + "Reports the files that were actually restored, each naming its Eclipse projectName, project-relative filePath and repoPath; a "
@@ -217,7 +217,7 @@ public class EclipseGitMcpServer
         return gitService.discardChanges(projectName, filePattern);
     }
 
-    @Tool(name = "gitResetToRevision", description = "Moves the checked-out branch to a revision ('git reset'). mode SOFT keeps the index and "
+    @Tool(name = "gitResetToRevision", confirm = "Reset the checked-out branch of {projectName} to {revision} (mode: {mode})? A HARD reset discards uncommitted changes.", description = "Moves the checked-out branch to a revision ('git reset'). mode SOFT keeps the index and "
             + "working tree, so the commits between become staged changes - the way to undo a commit while keeping its work ('HEAD~1'); "
             + "MIXED (default) also resets the index; HARD also rewrites the working tree, which discards uncommitted work, and is how a "
             + "conflicted merge, cherry-pick or revert is abandoned (HARD to HEAD). previousHead is the handle for undoing the reset. "
@@ -255,7 +255,7 @@ public class EclipseGitMcpServer
         return gitService.createBranch(projectName, branchName, startPoint);
     }
 
-    @Tool(name = "gitDeleteBranch", description = "Deletes a branch. Cannot delete the currently checked-out branch. "
+    @Tool(name = "gitDeleteBranch", confirm = "Delete branch {branchName} in {projectName} (force: {force})?", description = "Deletes a branch. Cannot delete the currently checked-out branch. "
             + "deleted says whether the branch is gone and deletedRefs lists the refs that were removed. A branch that is not fully merged "
             + "is refused with deleted=false and a BRANCH_NOT_MERGED diagnostic; retry with force='true' to delete it anyway.", type = "object",
             outputType = GitDeleteBranchResponse.class)
@@ -363,7 +363,7 @@ public class EclipseGitMcpServer
         return gitService.createTag(projectName, tagName, message, revision);
     }
 
-    @Tool(name = "gitDeleteTag", description = "Deletes a local tag. Reports what was known about the tag before it was removed. "
+    @Tool(name = "gitDeleteTag", confirm = "Delete tag {tagName} in {projectName}?", description = "Deletes a local tag. Reports what was known about the tag before it was removed. "
             + "A tag that does not exist is an error.", type = "object",
             outputType = GitTagResponse.class)
     public GitTagResponse gitDeleteTag(
@@ -449,7 +449,7 @@ public class EclipseGitMcpServer
         return gitService.pull(projectName, remote, remoteBranch, flag(rebase));
     }
 
-    @Tool(name = "gitPush", description = "Pushes a local branch - the checked-out one by default - to a remote. status is PUSHED, UP_TO_DATE, "
+    @Tool(name = "gitPush", confirm = "Push {branch} of {projectName} to remote {remote} (force: {force})?", description = "Pushes a local branch - the checked-out one by default - to a remote. status is PUSHED, UP_TO_DATE, "
             + "REJECTED (the remote has commits the branch does not: gitPull first, or push again with force='true' to overwrite; a "
             + "PUSH_REJECTED diagnostic says so) or FAILED (REMOTE_OPERATION_FAILED: unreachable, or credentials refused). updates reports each "
             + "ref's outcome in Git's own words. setUpstream='true' makes the pushed branch the local branch's upstream, so later gitPull and "

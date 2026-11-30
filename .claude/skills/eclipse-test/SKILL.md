@@ -2,7 +2,7 @@
 name: eclipse-test
 description: Run JUnit tests in Eclipse projects — all tests, by package, by class, or individual test methods. Also build Maven projects.
 argument-hint: "[project] [class or package]"
-allowed-tools: mcp__eclipse-ide__runAllTests, mcp__eclipse-ide__runPackageTests, mcp__eclipse-ide__runClassTests, mcp__eclipse-ide__runTestMethod, mcp__eclipse-ide__findTestClasses, mcp__eclipse-ide__runMavenBuild, mcp__eclipse-ide__getConsoleOutput, mcp__eclipse-ide__getEffectivePom, mcp__eclipse-ide__listMavenProjects, mcp__eclipse-ide__getProjectDependencies, mcp__eclipse-ide__getCompilationErrors, mcp__eclipse-pde__runJUnitPluginTests, mcp__eclipse-pde__runJUnitPluginTestClass, mcp__eclipse-pde__runJUnitPluginTestClasses, mcp__eclipse-pde__getActiveTarget, mcp__eclipse-pde__reloadTarget
+allowed-tools: mcp__eclipse-ide__runJUnitTests, mcp__eclipse-ide__getOperationStatus, mcp__eclipse-ide__findTestClasses, mcp__eclipse-ide__runMavenBuild, mcp__eclipse-ide__getConsoleOutput, mcp__eclipse-ide__getEffectivePom, mcp__eclipse-ide__listMavenProjects, mcp__eclipse-ide__getProjectDependencies, mcp__eclipse-ide__getCompilationErrors, mcp__eclipse-pde__runJUnitPluginTests, mcp__eclipse-pde__getOperationStatus, mcp__eclipse-pde__getActiveTarget, mcp__eclipse-pde__reloadTarget
 ---
 
 # Run Tests & Build in Eclipse
@@ -11,17 +11,12 @@ Execute JUnit tests and Maven builds using Eclipse's built-in infrastructure.
 
 ## Test Tools
 
-- **runAllTests** — Run all tests in a project. Provide `projectName` and optional `timeout` (default: 60s).
-- **runPackageTests** — Run tests in a specific package. Provide `projectName` and `packageName`.
-- **runClassTests** — Run all tests in a specific test class. Provide `projectName` and `className` (fully qualified).
-- **runTestMethod** — Run a single test method. Provide `projectName`, `className`, and `methodName`.
+- **runJUnitTests** — Run plain JUnit tests. The scope follows from the arguments: `projectName` alone runs every test in the project, `packageName` one package, `className` (fully qualified) one class, and `className` + `methodName` a single method. Optional `timeout` (seconds, default: 60), `withCoverage`, `launcherName` and `junitVersion`. If the run outlasts the timeout you get an `operationId`; poll it with `getOperationStatus`.
 - **findTestClasses** — Find and classify tests as plain JUnit or PDE harness tests. PDE tests must use the `*PDETest.java` naming convention; likely harness-dependent misnamed tests are reported as warnings.
 
 ## PDE Harness Tests
 
-- **runJUnitPluginTests** — Run all plug-in tests in the PDE harness. Use for the classes listed under `PDE harness tests (*PDETest)`.
-- **runJUnitPluginTestClass** — Run one fully qualified `*PDETest` class.
-- **runJUnitPluginTestClasses** — Run a comma-separated set of fully qualified `*PDETest` classes in one PDE launch. Prefer it after a change touches several harness tests because Eclipse workbench startup is paid only once. The initial batch tool does not provide coverage; use the single-class or whole-project tools when coverage is required.
+- **runJUnitPluginTests** — Run plug-in tests in the PDE harness. Use for the classes listed under `PDE harness tests (*PDETest)`. The scope follows from the arguments, as with `runJUnitTests`: `projectName` alone runs every plug-in test, `packageName` one package, `className` one fully qualified `*PDETest` class, and `className` + `methodName` a single method. `className` also takes a comma-separated list, which runs several classes in one PDE launch; prefer that after a change touches several harness tests because Eclipse workbench startup is paid only once.
 - **getActiveTarget** / **reloadTarget** — Inspect or refresh the target platform when plug-in dependencies cannot resolve.
 - Keep ordinary unit tests named `*Test.java`; any test using Eclipse workspace, JDT, UI, platform, or OSGi runtime services must be named `*PDETest.java` so discovery routes it to the PDE harness.
 
@@ -41,12 +36,12 @@ Execute JUnit tests and Maven builds using Eclipse's built-in infrastructure.
 
 2. **Run specific test after code change:**
    ```
-   runClassTests(projectName="myapp", className="com.example.MyServiceTest", timeout="60")
+   runJUnitTests(projectName="myapp", className="com.example.MyServiceTest", timeout="60")
    ```
 
 3. **Run all tests before committing:**
    ```
-   runAllTests(projectName="myapp", timeout="120")
+   runJUnitTests(projectName="myapp", timeout="120")
    ```
 
 4. **Build with Maven:**
@@ -62,7 +57,7 @@ Execute JUnit tests and Maven builds using Eclipse's built-in infrastructure.
 ## Notes
 
 - Tests run using JUnit 5 by default
-- Run plain tests with `runClassTests`/`runAllTests`; run `*PDETest` classes with the `eclipse-pde` harness tools
+- Run plain tests with `runJUnitTests`; run `*PDETest` classes with `runJUnitPluginTests` on the `eclipse-pde` server
 - Test results include pass/fail status, execution time, and failure traces
 - Use `getCompilationErrors` first to ensure code compiles before running tests
 - Maven build output goes to the Eclipse console — use `getConsoleOutput` to retrieve it

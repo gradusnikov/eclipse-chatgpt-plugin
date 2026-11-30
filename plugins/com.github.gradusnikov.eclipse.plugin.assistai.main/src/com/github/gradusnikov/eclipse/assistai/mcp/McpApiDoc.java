@@ -51,7 +51,11 @@ public final class McpApiDoc
 
             Every tool argument is passed as a string, whatever the parameter means; a
             required parameter is marked `*`. Tools marked *long* run asynchronously and
-            return an operation id to poll with `getOperationStatus`.
+            return an operation id to poll with `getOperationStatus`. Tools marked
+            *confirm* ask the user before they run, through MCP elicitation when the
+            client supports it; the question asked is shown under **Confirmation**, and
+            the confirmation policy preference decides what happens when a client
+            cannot ask.
 
             ## Results
 
@@ -121,7 +125,15 @@ public final class McpApiDoc
         {
             out.append( " *(long)*" );
         }
+        if ( !tool.confirm().isBlank() )
+        {
+            out.append( " *(confirm)*" );
+        }
         out.append( "\n\n" ).append( tool.description().trim() ).append( "\n" );
+        if ( !tool.confirm().isBlank() )
+        {
+            out.append( "\n**Confirmation** \"" ).append( tool.confirm().trim() ).append( "\"\n" );
+        }
 
         List<Parameter> parameters = Arrays.stream( method.getParameters() )
                 .filter( p -> p.isAnnotationPresent( ToolParam.class ) )

@@ -1,11 +1,15 @@
 
 package com.github.gradusnikov.eclipse.assistai.mcp.local;
 
+import java.time.Duration;
 import java.util.Objects;
+import java.util.function.Function;
 
 import org.eclipse.e4.core.di.annotations.Creatable;
 
 import com.github.gradusnikov.eclipse.assistai.mcp.McpServerFactory;
+import com.github.gradusnikov.eclipse.assistai.mcp.elicitation.ConfirmationGate;
+import com.github.gradusnikov.eclipse.assistai.mcp.elicitation.DialogElicitationHandler;
 
 import io.modelcontextprotocol.client.McpClient;
 import io.modelcontextprotocol.client.McpSyncClient;
@@ -62,11 +66,27 @@ public class InMemoryClientServerFactory
 
     public InMemorySyncClientServer creteInMemorySyncClientServerPair( Object serverImplementation, java.util.Collection<String> excludedTools )
     {
+        var handler = new DialogElicitationHandler( mcpServerFactory.getConfirmationGate()::timeout );
+        return creteInMemorySyncClientServerPair( serverImplementation, excludedTools, handler );
+    }
+
+    /**
+     * Creates a client-server pair whose client answers confirmations with the given
+     * handler instead of a dialog.
+     *
+     * @param serverImplementation the annotated server object
+     * @param excludedTools        tools not to register
+     * @param elicitationHandler   answers the server's form elicitations
+     * @return the client and server
+     */
+    InMemorySyncClientServer creteInMemorySyncClientServerPair( Object serverImplementation, java.util.Collection<String> excludedTools,
+            Function<McpSchema.ElicitFormRequest, McpSchema.ElicitResult> elicitationHandler )
+    {
         var transports =  inMemoryTransport.createEntangledTransportPair();
 
         var server = mcpServerFactory.createSyncServer(serverImplementation, transports.getServerTransport(), excludedTools );
         
-        McpSyncClient client = buildClient( server.getServerInfo(), transports.getClientTransport() );
+        McpSyncClient client = buildClient( server.getServerInfo(), transports.getClientTransport(), elicitationHandler );
         
         return new InMemorySyncClientServer( client, server );
         
@@ -76,15 +96,39 @@ public class InMemoryClientServerFactory
      * Builds an MCP client that communicates through the provided transport.
      * 
      * @param info Information about the client implementation
-     * @param transports The transport pair containing client and server transports
+     * @param clientTransport The client side of the transport pair
+     * @param elicitationHandler Answers the server's form elicitations
      * @return A synchronized MCP client
      */
-    private McpSyncClient buildClient( McpSchema.Implementation info, McpClientTransport clientTransport )
+    private McpSyncClient buildClient( McpSchema.Implementation info, McpClientTransport clientTransport,
+            Function<McpSchema.ElicitFormRequest, McpSchema.ElicitResult> elicitationHandler )
     {
         McpSyncClient client = McpClient.sync( clientTransport )
                 .clientInfo( info )
+                // The chat can ask the user, so tools declaring a confirmation are
+                // confirmed with a dialog rather than run unasked or refused.
+                .capabilities( McpSchema.ClientCapabilities.builder().elicitation( true, false ).build() )
+                .elicitation( elicitationHandler )
+                // A tools/call may now wait on a person; the 20 s SDK default would
+                // abandon the call while the confirmation dialog is still open.
+                .requestTimeout( clientRequestTimeout() )
                 .jsonSchemaValidator( new JacksonJsonSchemaValidatorSupplier().get() )
                 .build();
         return client;
+    }
+
+    /**
+     * How long the chat waits for one request: above the longest confirmation timeout the
+     * gate honours plus the longest inline wait of a long-running tool (60 s by default),
+     * after which such a tool hands back an operation id instead of its result.
+     * <p>
+     * Deliberately independent of the current timeout preference: the client is built
+     * once, and the confirmation itself - dialog and server alike - enforces the timeout
+     * in force when it is asked. A client deadline derived from the preference at build
+     * time would cut confirmations short after the preference is raised.
+     */
+    static Duration clientRequestTimeout()
+    {
+        return ConfirmationGate.maxTimeout().plus( Duration.ofMinutes( 5 ) );
     }
 }

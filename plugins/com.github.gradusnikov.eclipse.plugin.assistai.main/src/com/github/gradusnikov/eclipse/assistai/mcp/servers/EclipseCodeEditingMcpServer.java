@@ -362,7 +362,7 @@ public class EclipseCodeEditingMcpServer
         return codeEditingService.organizeImportsInPackage(projectName, packageName);
     }
 
-    @Tool(name="deleteFile", description="Deletes a file from the specified project. The content stays recoverable from Eclipse's Local History, and undoHistoryTimestamp in the result identifies the state holding it.", type="object", outputType=EditResult.class)
+    @Tool(name="deleteFile", confirm="Delete {filePath} from project {projectName}?", description="Deletes a file from the specified project. The content stays recoverable from Eclipse's Local History, and undoHistoryTimestamp in the result identifies the state holding it.", type="object", outputType=EditResult.class)
     public EditResult deleteFile(
         @ToolParam(name="projectName", description="The name of the project containing the file", required=true) String projectName,
         @ToolParam(name="filePath", description="The path to the file relative to the project root. Do not include project name!", required=true) String filePath) 

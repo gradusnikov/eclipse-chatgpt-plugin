@@ -244,9 +244,15 @@ public class InMemoryTransport
             this.logger = logger;
         }
 
+        /**
+         * Elicitation, which the built-in servers use to confirm destructive tools,
+         * exists from 2025-06-18 on, so the in-memory pair negotiates the latest
+         * version both ends know rather than pinning the oldest one.
+         */
         @Override
         public List<String> protocolVersions() {
-            return List.of(ProtocolVersions.MCP_2024_11_05);
+            return List.of(ProtocolVersions.MCP_2024_11_05, ProtocolVersions.MCP_2025_03_26,
+                    ProtocolVersions.MCP_2025_06_18, ProtocolVersions.MCP_2025_11_25);
         }
 
         @Override
