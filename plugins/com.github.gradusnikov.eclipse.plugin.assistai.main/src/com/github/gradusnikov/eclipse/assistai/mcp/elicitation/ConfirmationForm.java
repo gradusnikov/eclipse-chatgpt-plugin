@@ -4,7 +4,6 @@ import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.time.Duration;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 
 import com.github.gradusnikov.eclipse.assistai.mcp.elicitation.UserPrompter.Decision;
@@ -13,16 +12,19 @@ import com.github.gradusnikov.eclipse.assistai.mcp.elicitation.UserPrompter.Deci
  * The form a confirmation is asked with, and how its answer is read - kept in one place
  * so the legacy and the 2026-07-28 protocol ask exactly the same question.
  * <p>
- * The form carries a single required boolean, {@value #FIELD}, defaulting to
- * {@code true}. A client that renders the form shows a pre-ticked box the person
- * submits or declines. The field exists so that "accept" is never read as consent on
- * its own: a call proceeds only on {@code action == accept} <em>and</em>
- * {@code content.confirm == true}. Anything else - an unticked box, a missing field, a
- * string {@code "true"} - is a refusal.
+ * The form has no fields: the question is the message, and the answer is the action. A
+ * client renders it as the message with its accept and decline buttons and nothing to
+ * fill in, so {@code action == accept} is the person's consent. An earlier version asked
+ * for a pre-ticked boolean, {@value #FIELD}, which put a checkbox next to buttons that
+ * already said the same thing. A client that still sends that field is honoured: if it is
+ * present it must be the boolean {@code true}, so an unticked box stays a refusal.
  */
 public final class ConfirmationForm
 {
-    /** The name of the boolean field in the requested schema. */
+    /**
+     * The boolean field older versions of the form asked for. It is no longer requested,
+     * but an answer that carries it is still read - see {@link #decide(String, Map)}.
+     */
     public static final String FIELD = "confirm";
 
     /**
@@ -124,24 +126,33 @@ public final class ConfirmationForm
     }
 
     /**
-     * @return a fresh copy of the flat, form-mode schema the confirmation asks for
+     * @return a fresh copy of the form-mode schema the confirmation asks with: an object
+     *         with no properties
      */
     public static Map<String, Object> requestedSchema()
     {
-        Map<String, Object> field = new LinkedHashMap<>();
-        field.put( "type", "boolean" );
-        field.put( "title", "Allow" );
-        field.put( "description", "Allow the tool to run" );
-        field.put( "default", Boolean.TRUE );
-
-        Map<String, Object> properties = new LinkedHashMap<>();
-        properties.put( FIELD, field );
-
         Map<String, Object> schema = new LinkedHashMap<>();
         schema.put( "type", "object" );
-        schema.put( "properties", properties );
-        schema.put( "required", List.of( FIELD ) );
+        schema.put( "properties", new LinkedHashMap<String, Object>() );
         return schema;
+    }
+
+    /**
+     * @param schema a requested schema, or {@code null}
+     * @return whether it is a confirmation: the form with no fields, or the earlier one
+     *         whose only field is the boolean {@value #FIELD}
+     */
+    public static boolean isConfirmation( Map<String, Object> schema )
+    {
+        if ( schema == null || !( schema.get( "properties" ) instanceof Map<?, ?> properties ) )
+        {
+            return false;
+        }
+        if ( properties.isEmpty() )
+        {
+            return true;
+        }
+        return properties.size() == 1 && properties.get( FIELD ) instanceof Map<?, ?> field && "boolean".equals( field.get( "type" ) );
     }
 
     /**
@@ -150,8 +161,8 @@ public final class ConfirmationForm
      * @param action  the answer's action: {@code accept}, {@code decline} or
      *                {@code cancel}, in any case; {@code null} counts as cancel
      * @param content the submitted form, or {@code null}
-     * @return {@link Decision#ACCEPTED} only for an accepted form whose
-     *         {@value #FIELD} is the boolean {@code true}
+     * @return {@link Decision#ACCEPTED} for an accepted form - unless it carries a
+     *         {@value #FIELD} that is anything but the boolean {@code true}
      */
     public static Decision decide( String action, Map<String, Object> content )
     {
@@ -162,8 +173,11 @@ public final class ConfirmationForm
         switch ( action.trim().toLowerCase() )
         {
             case "accept":
-                Object confirmed = content == null ? null : content.get( FIELD );
-                return Boolean.TRUE.equals( confirmed ) ? Decision.ACCEPTED : Decision.DECLINED;
+                if ( content == null || !content.containsKey( FIELD ) )
+                {
+                    return Decision.ACCEPTED;
+                }
+                return Boolean.TRUE.equals( content.get( FIELD ) ) ? Decision.ACCEPTED : Decision.DECLINED;
             case "decline":
                 return Decision.DECLINED;
             default:

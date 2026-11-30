@@ -49,7 +49,7 @@ public class DialogElicitationHandlerPDETest
     }
 
     @Test
-    public void allowAcceptsWithTheConfirmationTicked()
+    public void allowAcceptsTheFormWithNoFields()
     {
         TestDialogInterceptor.expect( DialogExpectation.withTitleContaining( DialogElicitationHandler.TITLE )
                 .messageContains( "Destroy x?" ).clickButtonContains( DialogElicitationHandler.ALLOW ) );
@@ -57,7 +57,7 @@ public class DialogElicitationHandlerPDETest
         ElicitResult result = new DialogElicitationHandler( () -> Duration.ofSeconds( 20 ) ).apply( confirmation( "Destroy x?" ) );
 
         assertEquals( ElicitResult.Action.ACCEPT, result.action() );
-        assertEquals( Map.of( ConfirmationForm.FIELD, Boolean.TRUE ), result.content() );
+        assertEquals( Map.of(), result.content() );
         assertEquals( Decision.ACCEPTED, ConfirmationForm.decide( "accept", result.content() ) );
     }
 

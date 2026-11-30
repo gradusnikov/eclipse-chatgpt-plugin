@@ -297,21 +297,15 @@ public class DialogElicitationHandler implements Function<McpSchema.ElicitFormRe
     {
         return switch ( decision == null ? Decision.CANCELLED : decision )
         {
-            case ACCEPTED -> new ElicitResult( ElicitResult.Action.ACCEPT, Map.of( ConfirmationForm.FIELD, Boolean.TRUE ) );
+            case ACCEPTED -> new ElicitResult( ElicitResult.Action.ACCEPT, Map.of() );
             case DECLINED -> new ElicitResult( ElicitResult.Action.DECLINE, null );
             default -> new ElicitResult( ElicitResult.Action.CANCEL, null );
         };
     }
 
-    @SuppressWarnings( "unchecked" )
     private static boolean isConfirmationForm( Map<String, Object> schema )
     {
-        if ( schema == null || !( schema.get( "properties" ) instanceof Map<?, ?> properties ) )
-        {
-            return false;
-        }
-        return properties.size() == 1 && properties.get( ConfirmationForm.FIELD ) instanceof Map<?, ?> field
-                && "boolean".equals( ( (Map<String, Object>) field ).get( "type" ) );
+        return ConfirmationForm.isConfirmation( schema );
     }
 
     private static Display workbenchDisplay()

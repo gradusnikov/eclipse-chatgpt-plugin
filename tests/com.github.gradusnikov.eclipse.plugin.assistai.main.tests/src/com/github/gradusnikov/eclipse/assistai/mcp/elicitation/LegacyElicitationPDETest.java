@@ -193,15 +193,14 @@ public class LegacyElicitationPDETest
     }
 
     @Test
-    public void declineCancelAndAnUntickedOrMissingConfirmationNeverDispatch() throws Exception
+    public void declineCancelAndAnUntickedConfirmationNeverDispatch() throws Exception
     {
         start( ConfirmationPolicy.ASK_IF_SUPPORTED, Duration.ofSeconds( 30 ), 4 );
         var answers = List.of(
                 new ElicitResult( ElicitResult.Action.DECLINE, null ),
                 new ElicitResult( ElicitResult.Action.CANCEL, null ),
                 accept( false ),
-                new ElicitResult( ElicitResult.Action.ACCEPT, Map.of() ),
-                new ElicitResult( ElicitResult.Action.ACCEPT, null ) );
+                new ElicitResult( ElicitResult.Action.ACCEPT, Map.of( ConfirmationForm.FIELD, "true" ) ) );
         AtomicInteger next = new AtomicInteger();
         var client = formClient( request -> answers.get( next.getAndIncrement() ) );
 
@@ -213,7 +212,7 @@ public class LegacyElicitationPDETest
         assertTrue( cancelled.isError() );
         assertTrue( text( cancelled ).startsWith( "Cancelled by user" ), text( cancelled ) );
 
-        for ( int i = 0; i < 3; i++ )
+        for ( int i = 0; i < 2; i++ )
         {
             var unconfirmed = call( client, "destroy", "x" );
             assertTrue( unconfirmed.isError() );
@@ -222,6 +221,19 @@ public class LegacyElicitationPDETest
 
         assertEquals( answers.size(), next.get() );
         assertEquals( 0, tools.destroyed.get(), "the body must never run on a refusal" );
+    }
+
+    @Test
+    public void acceptingTheFormWithNoFieldsRunsTheTool() throws Exception
+    {
+        start( ConfirmationPolicy.ASK_IF_SUPPORTED, Duration.ofSeconds( 30 ), 4 );
+        // What Claude Code sends back for a form with no fields.
+        var client = formClient( request -> new ElicitResult( ElicitResult.Action.ACCEPT, Map.of() ) );
+
+        var result = call( client, "destroy", "x" );
+
+        assertFalse( Boolean.TRUE.equals( result.isError() ), text( result ) );
+        assertEquals( 1, tools.destroyed.get() );
     }
 
     @Test

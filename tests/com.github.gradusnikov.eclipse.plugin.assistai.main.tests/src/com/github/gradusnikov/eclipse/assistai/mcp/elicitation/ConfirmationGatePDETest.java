@@ -1,6 +1,7 @@
 package com.github.gradusnikov.eclipse.assistai.mcp.elicitation;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -296,14 +297,15 @@ public class ConfirmationGatePDETest
     }
 
     @Test
-    public void theFormAcceptsOnlyAnExplicitTrue()
+    public void theFormHasNoFieldsAndAcceptIsTheConsent()
     {
+        // What a client sends for the form with no fields.
+        assertEquals( Decision.ACCEPTED, ConfirmationForm.decide( "accept", Map.of() ) );
+        assertEquals( Decision.ACCEPTED, ConfirmationForm.decide( "ACCEPT", null ) );
+        // A client still answering the earlier form: its box must be ticked.
         assertEquals( Decision.ACCEPTED, ConfirmationForm.decide( "accept", Map.of( "confirm", Boolean.TRUE ) ) );
-        assertEquals( Decision.ACCEPTED, ConfirmationForm.decide( "ACCEPT", Map.of( "confirm", Boolean.TRUE ) ) );
         assertEquals( Decision.DECLINED, ConfirmationForm.decide( "accept", Map.of( "confirm", Boolean.FALSE ) ) );
         assertEquals( Decision.DECLINED, ConfirmationForm.decide( "accept", Map.of( "confirm", "true" ) ) );
-        assertEquals( Decision.DECLINED, ConfirmationForm.decide( "accept", Map.of() ) );
-        assertEquals( Decision.DECLINED, ConfirmationForm.decide( "accept", null ) );
         assertEquals( Decision.DECLINED, ConfirmationForm.decide( "decline", Map.of( "confirm", Boolean.TRUE ) ) );
         assertEquals( Decision.CANCELLED, ConfirmationForm.decide( "cancel", Map.of( "confirm", Boolean.TRUE ) ) );
         assertEquals( Decision.CANCELLED, ConfirmationForm.decide( null, Map.of( "confirm", Boolean.TRUE ) ) );
@@ -311,8 +313,13 @@ public class ConfirmationGatePDETest
 
         Map<String, Object> schema = ConfirmationForm.requestedSchema();
         assertEquals( "object", schema.get( "type" ) );
-        assertEquals( java.util.List.of( "confirm" ), schema.get( "required" ) );
-        assertEquals( Set.of( "confirm" ), ( (Map<?, ?>) schema.get( "properties" ) ).keySet() );
+        assertEquals( Map.of(), schema.get( "properties" ) );
+        assertFalse( schema.containsKey( "required" ) );
+
+        assertTrue( ConfirmationForm.isConfirmation( schema ) );
+        assertTrue( ConfirmationForm.isConfirmation( Map.of( "type", "object", "properties", Map.of( "confirm", Map.of( "type", "boolean" ) ) ) ) );
+        assertFalse( ConfirmationForm.isConfirmation( Map.of( "type", "object", "properties", Map.of( "name", Map.of( "type", "string" ) ) ) ) );
+        assertFalse( ConfirmationForm.isConfirmation( null ) );
     }
 
     @Test
