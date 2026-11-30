@@ -62,4 +62,17 @@ public @interface Tool
      * advertising an empty schema would be a lie.
      */
     public Class<?> outputType() default Void.class;
+
+    /**
+     * A question the user must answer "yes" to before the tool runs, or the empty string
+     * for a tool that runs without asking.
+     * <p>
+     * Each {@code {paramName}} is replaced by that argument's value (an omitted argument
+     * reads {@code (default)}), e.g. {@code "Delete {filePath} from {projectName}?"}.
+     * The question is asked before the tool body is dispatched - through MCP elicitation
+     * when the client supports it - and the tool is never started when the user declines,
+     * dismisses the prompt or does not answer in time. Whether clients that cannot ask
+     * may still run the tool is the user's confirmation policy preference.
+     */
+    public String confirm() default "";
 }

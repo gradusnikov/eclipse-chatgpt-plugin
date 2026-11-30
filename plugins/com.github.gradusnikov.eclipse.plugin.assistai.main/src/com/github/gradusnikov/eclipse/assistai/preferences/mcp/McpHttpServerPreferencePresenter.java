@@ -6,6 +6,7 @@ import java.util.UUID;
 import org.eclipse.core.runtime.ILog;
 import org.eclipse.e4.core.di.annotations.Creatable;
 
+import com.github.gradusnikov.eclipse.assistai.mcp.elicitation.ConfirmationPolicy;
 import com.github.gradusnikov.eclipse.assistai.mcp.http.HttpMcpServerPreferences;
 import com.github.gradusnikov.eclipse.assistai.mcp.http.HttpMcpServerPreferencesProvider;
 import com.github.gradusnikov.eclipse.assistai.mcp.http.HttpMcpServerRegistry;
@@ -48,11 +49,15 @@ public class McpHttpServerPreferencePresenter
      * @param token the authentication token
      * @param enabled whether the server is enabled
      */
-    public void savePreferences(int port, String hostname, String token, String toolPrefix, boolean enabled)
+    public void savePreferences(int port, String hostname, String token, String toolPrefix, boolean enabled,
+            ConfirmationPolicy confirmationPolicy, int confirmationTimeoutSeconds)
     {
         HttpMcpServerPreferences preferences = new HttpMcpServerPreferences(port, hostname, token, toolPrefix);
         preferencesProvider.save(preferences);
         preferencesProvider.setEnabled(enabled);
+        // Both settings are read when a confirmation is asked, by the HTTP servers and
+        // the in-Eclipse chat alike, so they apply without rebuilding anything.
+        preferencesProvider.saveConfirmation(confirmationPolicy, confirmationTimeoutSeconds);
         
         logger.info( "MCP Http server preferences updated" );
         initializeView( view );
@@ -90,6 +95,7 @@ public class McpHttpServerPreferencePresenter
             // initialize view
             view.updateHttpMcpPreferences( preferencesProvider.get() );
             view.updateHttpMcpEnbled( preferencesProvider.isEnabled() );
+            view.updateConfirmation( preferencesProvider.getConfirmationPolicy(), preferencesProvider.getConfirmationTimeoutSeconds() );
             view.updateServerStatus( httpServerRegistry.isRunning() );
             view.updateEnabledEndpoints( httpServerRegistry.listEndpoints() );
         }

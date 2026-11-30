@@ -60,7 +60,7 @@ The servers:
 
 Test project: `com.github.gradusnikov.eclipse.plugin.assistai.main.tests`
 
-### Plain JUnit (run with `runClassTests` / `runAllTests`)
+### Plain JUnit (run with `runJUnitTests` on eclipse-ide)
 
 - `com.github.gradusnikov.eclipse.assistai.chat.ConversationContextTest`
 - `com.github.gradusnikov.eclipse.assistai.preferences.PreferenceInitializerAuthTokenTest`
@@ -70,7 +70,7 @@ Test project: `com.github.gradusnikov.eclipse.plugin.assistai.main.tests`
 - `com.github.gradusnikov.eclipse.plugin.assistai.mcp.servers.TimeMcpServerTest`
 - `com.github.gradusnikov.eclipse.plugin.assistai.mcp.transport.SdkHttpStreamingTest`
 
-### PDE harness tests (run with `runJUnitPluginTestClass` / `runJUnitPluginTests`)
+### PDE harness tests (run with `runJUnitPluginTests` on eclipse-pde)
 
 Any test that uses Eclipse workspace, JDT, UI, platform, or OSGi runtime services must be named `*PDETest.java`. This lets test discovery route it to the PDE harness. Current examples include:
 

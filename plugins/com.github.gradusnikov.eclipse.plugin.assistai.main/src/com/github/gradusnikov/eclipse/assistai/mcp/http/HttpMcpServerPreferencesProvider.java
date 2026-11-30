@@ -4,6 +4,8 @@ import org.eclipse.e4.core.di.annotations.Creatable;
 import org.eclipse.jface.preference.IPreferenceStore;
 
 import com.github.gradusnikov.eclipse.assistai.Activator;
+import com.github.gradusnikov.eclipse.assistai.mcp.elicitation.ConfirmationPolicy;
+import com.github.gradusnikov.eclipse.assistai.preferences.PreferenceConstants;
 
 import jakarta.inject.Singleton;
 
@@ -45,9 +47,42 @@ public class HttpMcpServerPreferencesProvider
         preferenceStore.setValue(com.github.gradusnikov.eclipse.assistai.preferences.PreferenceConstants.ASSISTAI_MCP_HTTP_ENABLED, enabled);
     }
 
+    /**
+     * @return how tools declaring a confirmation are confirmed
+     */
+    public ConfirmationPolicy getConfirmationPolicy()
+    {
+        IPreferenceStore preferenceStore = Activator.getDefault().getPreferenceStore();
+        return ConfirmationPolicy.parse( preferenceStore.getString( PreferenceConstants.ASSISTAI_MCP_CONFIRMATION_POLICY ) );
+    }
+
+    /**
+     * @return seconds the user has to answer a confirmation
+     */
+    public int getConfirmationTimeoutSeconds()
+    {
+        IPreferenceStore preferenceStore = Activator.getDefault().getPreferenceStore();
+        return preferenceStore.getInt( PreferenceConstants.ASSISTAI_MCP_CONFIRMATION_TIMEOUT_SECONDS );
+    }
+
+    /**
+     * Stores the confirmation settings.
+     *
+     * @param policy         how tools declaring a confirmation are confirmed
+     * @param timeoutSeconds seconds the user has to answer a confirmation
+     */
+    public void saveConfirmation( ConfirmationPolicy policy, int timeoutSeconds )
+    {
+        IPreferenceStore preferenceStore = Activator.getDefault().getPreferenceStore();
+        preferenceStore.setValue( PreferenceConstants.ASSISTAI_MCP_CONFIRMATION_POLICY, policy.name() );
+        preferenceStore.setValue( PreferenceConstants.ASSISTAI_MCP_CONFIRMATION_TIMEOUT_SECONDS, timeoutSeconds );
+    }
+
     public void resetToDefaults()
     {
         IPreferenceStore preferenceStore = Activator.getDefault().getPreferenceStore();
+        preferenceStore.setToDefault( PreferenceConstants.ASSISTAI_MCP_CONFIRMATION_POLICY );
+        preferenceStore.setToDefault( PreferenceConstants.ASSISTAI_MCP_CONFIRMATION_TIMEOUT_SECONDS );
         
         preferenceStore.setToDefault(com.github.gradusnikov.eclipse.assistai.preferences.PreferenceConstants.ASSISTAI_MCP_HTTP_HOSTNAME);
         preferenceStore.setToDefault(com.github.gradusnikov.eclipse.assistai.preferences.PreferenceConstants.ASSISTAI_MCP_HTTP_PORT);

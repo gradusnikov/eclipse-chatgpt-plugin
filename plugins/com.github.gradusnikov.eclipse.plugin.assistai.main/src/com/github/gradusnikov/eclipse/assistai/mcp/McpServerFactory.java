@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 
 import org.apache.commons.lang3.exception.ExceptionUtils;
@@ -21,13 +22,19 @@ import org.osgi.framework.FrameworkUtil;
 
 import com.github.gradusnikov.eclipse.assistai.mcp.annotations.Tool;
 import com.github.gradusnikov.eclipse.assistai.mcp.annotations.ToolParam;
+import com.github.gradusnikov.eclipse.assistai.mcp.elicitation.ConfirmationGate;
+import com.github.gradusnikov.eclipse.assistai.mcp.elicitation.ExchangeUserPrompter;
+import com.github.gradusnikov.eclipse.assistai.mcp.elicitation.GateOutcome;
+import com.github.gradusnikov.eclipse.assistai.mcp.elicitation.UserPrompter;
 import com.github.gradusnikov.eclipse.assistai.mcp.operations.Operation;
 import com.github.gradusnikov.eclipse.assistai.mcp.operations.OperationRegistry;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.OperationStatusResponse;
+import com.github.gradusnikov.eclipse.assistai.mcp.skills.SkillRepository;
 import com.github.gradusnikov.eclipse.assistai.models.ModelApiDescriptor;
 import com.github.gradusnikov.eclipse.assistai.models.ModelApiDescriptorRepository;
 import com.github.gradusnikov.eclipse.assistai.models.ToolResponseFormat;
 
+import io.modelcontextprotocol.json.McpJsonMapper;
 import io.modelcontextprotocol.json.jackson2.JacksonMcpJsonMapperSupplier;
 import io.modelcontextprotocol.json.schema.JsonSchemaValidator;
 import io.modelcontextprotocol.json.schema.jackson2.JacksonJsonSchemaValidatorSupplier;
@@ -35,6 +42,7 @@ import io.modelcontextprotocol.server.McpServer;
 import io.modelcontextprotocol.server.McpServerFeatures;
 import io.modelcontextprotocol.server.McpServerFeatures.SyncToolSpecification;
 import io.modelcontextprotocol.server.McpSyncServer;
+import io.modelcontextprotocol.server.McpSyncServerExchange;
 import io.modelcontextprotocol.server.transport.HttpServletStreamableServerTransportProvider;
 import io.modelcontextprotocol.spec.McpSchema;
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
@@ -52,20 +60,25 @@ public class McpServerFactory
 
     private final ToolResponseFormat fallbackResponseFormat;
 
+    private final ConfirmationGate confirmationGate;
+
     /**
      * Creates a factory that obtains the response format from the active model.
      *
      * @param logger                       The plug-in logger
      * @param operationRegistry            The registry for long-running operations
      * @param modelApiDescriptorRepository The repository containing the active model configuration
+     * @param confirmationGate             Decides whether tools declaring a confirmation may run
      */
     @Inject
-    public McpServerFactory( ILog logger, OperationRegistry operationRegistry, ModelApiDescriptorRepository modelApiDescriptorRepository )
+    public McpServerFactory( ILog logger, OperationRegistry operationRegistry, ModelApiDescriptorRepository modelApiDescriptorRepository,
+            ConfirmationGate confirmationGate )
     {
         this.logger = logger;
         this.operationRegistry = operationRegistry;
         this.modelApiDescriptorRepository = modelApiDescriptorRepository;
         this.fallbackResponseFormat = ToolResponseFormat.PLAIN;
+        this.confirmationGate = confirmationGate == null ? new ConfirmationGate() : confirmationGate;
     }
 
     /**
@@ -88,10 +101,25 @@ public class McpServerFactory
      */
     McpServerFactory( ILog logger, OperationRegistry operationRegistry, ToolResponseFormat responseFormat )
     {
+        this( logger, operationRegistry, responseFormat, new ConfirmationGate() );
+    }
+
+    /**
+     * Creates a factory with a fixed response format and confirmation gate, primarily
+     * for tests.
+     *
+     * @param logger           The plug-in logger
+     * @param operationRegistry The registry for long-running operations
+     * @param responseFormat   The response format to use
+     * @param confirmationGate Decides whether tools declaring a confirmation may run
+     */
+    public McpServerFactory( ILog logger, OperationRegistry operationRegistry, ToolResponseFormat responseFormat, ConfirmationGate confirmationGate )
+    {
         this.logger = logger;
         this.operationRegistry = operationRegistry;
         this.modelApiDescriptorRepository = null;
         this.fallbackResponseFormat = responseFormat == null ? ToolResponseFormat.PLAIN : responseFormat;
+        this.confirmationGate = confirmationGate == null ? new ConfirmationGate() : confirmationGate;
     }
 
     private McpSchema.Implementation createImplementationInfo( Object serverImplementation )
@@ -102,6 +130,34 @@ public class McpServerFactory
         var version = getVersionNumber();
         McpSchema.Implementation info = McpSchema.Implementation.builder( serverName, version ).build();
         return info;
+    }
+
+    /**
+     * @param serverImplementation an {@code @McpServer} object
+     * @return the server's name
+     */
+    public String serverName( Object serverImplementation )
+    {
+        requireMcpServerAnnotation( serverImplementation );
+        return serverImplementation.getClass().getAnnotation( com.github.gradusnikov.eclipse.assistai.mcp.annotations.McpServer.class ).name();
+    }
+
+    /**
+     * @return a JSON mapper of the kind the servers use, injected explicitly rather than
+     *         found through {@code McpJsonDefaults}, whose service lookup does not work
+     *         across OSGi bundles
+     */
+    public McpJsonMapper jsonMapper()
+    {
+        return new JacksonMcpJsonMapperSupplier().get();
+    }
+
+    /**
+     * @return a JSON schema validator of the kind the servers use
+     */
+    public JsonSchemaValidator jsonSchemaValidator()
+    {
+        return createJsonSchemaValidator();
     }
 
     public String getVersionNumber()
@@ -126,31 +182,156 @@ public class McpServerFactory
     /**
      * Executes a tool call with the provided arguments.
      * 
-     * @param executor       The tool executor
-     * @param tool           The tool definition
-     * @param args           The arguments for the tool call
-     * @param responseFormat The representation to include in the result
+     * <p>
+     * A tool declaring {@link com.github.gradusnikov.eclipse.assistai.mcp.annotations.Tool#confirm()}
+     * passes the {@link ConfirmationGate} after its arguments are validated and before
+     * anything is dispatched - on both the normal and the long-execution path - so a
+     * declined, dismissed or unanswered confirmation never starts the tool body.
+     *
+     * The tool is dispatched by its own name, {@link ToolBinding#toolName()}, never by
+     * the advertised one: with a configured prefix the advertised name is
+     * {@code <prefix><name>}, which the tool's executor does not know.
+     *
+     * @param binding  The tool
+     * @param prompter Asks the person behind the calling client
+     * @param args     The arguments for the tool call
      *
      * @return The result of the tool call
      */
-    private CallToolResult executeCallTool( ToolExecutor executor, McpSchema.Tool tool, Map<String, Object> args, ToolResponseFormat responseFormat )
+    private CallToolResult executeCallTool( ToolBinding binding, UserPrompter prompter, Map<String, Object> args )
+    {
+        ToolCallOutcome outcome = callTool( binding, prompter, args );
+        if ( outcome instanceof ToolCallOutcome.Completed completed )
+        {
+            return completed.result();
+        }
+        // A blocking prompter answers in place; only a return-and-retry protocol can
+        // carry an input request back, and that one calls callTool itself.
+        return McpSchema.CallToolResult.builder()
+                .addTextContent( "Not run: '" + binding.toolName() + "' needs a confirmation this protocol cannot carry." ).isError( true ).build();
+    }
+
+    /**
+     * What a protocol-independent tool call produced.
+     */
+    public sealed interface ToolCallOutcome
+    {
+        /**
+         * The call finished - successfully, with a tool error, or refused.
+         *
+         * @param result the tool result, in the legacy schema both protocols serialize alike
+         */
+        record Completed( CallToolResult result ) implements ToolCallOutcome
+        {
+        }
+
+        /**
+         * The tool needs the user's confirmation and the prompter could not ask in place;
+         * nothing was dispatched.
+         *
+         * @param message the rendered question
+         */
+        record ConfirmationRequired( String message ) implements ToolCallOutcome
+        {
+        }
+
+        /**
+         * A long-execution tool outlived its inline wait and the caller asked to be
+         * handed the running work rather than an operation id text.
+         *
+         * @param operation the registered operation doing the work
+         * @param result    completes with the tool result - successful or a tool
+         *                  error - once the work ends
+         */
+        record Running( Operation operation, CompletableFuture<CallToolResult> result ) implements ToolCallOutcome
+        {
+        }
+    }
+
+    /**
+     * A tool as both protocol stacks register it.
+     *
+     * @param tool           the advertised definition, prefixed name included
+     * @param toolName       the tool's own (unprefixed) name
+     * @param executor       invokes the tool's method
+     * @param responseFormat the representation its results use
+     */
+    public record ToolBinding( McpSchema.Tool tool, String toolName, ToolExecutor executor, ToolResponseFormat responseFormat )
+    {
+    }
+
+    /**
+     * Calls a bound tool: validation, confirmation gate, normal or long-execution
+     * dispatch and result conversion, independent of the protocol carrying the call.
+     *
+     * @param binding  the tool
+     * @param prompter asks the person behind the calling client
+     * @param args     the call's arguments
+     * @return the result, or that a confirmation must first travel back to the client
+     */
+    public ToolCallOutcome callTool( ToolBinding binding, UserPrompter prompter, Map<String, Object> args )
+    {
+        return callTool( binding.executor(), binding.toolName(), prompter, args, binding.responseFormat(), false );
+    }
+
+    /**
+     * Like {@link #callTool(ToolBinding, UserPrompter, Map)}, but a long-execution tool
+     * that outlives its inline wait yields {@link ToolCallOutcome.Running} - for a
+     * protocol that can hand the caller a task - instead of the operation id text.
+     *
+     * @param binding     the tool
+     * @param prompter    asks the person behind the calling client
+     * @param args        the call's arguments
+     * @param allowRunning whether a running result may be returned
+     * @return the outcome
+     */
+    public ToolCallOutcome callTool( ToolBinding binding, UserPrompter prompter, Map<String, Object> args, boolean allowRunning )
+    {
+        return callTool( binding.executor(), binding.toolName(), prompter, args, binding.responseFormat(), allowRunning );
+    }
+
+    private ToolCallOutcome callTool( ToolExecutor executor, String toolName, UserPrompter prompter, Map<String, Object> args,
+            ToolResponseFormat responseFormat )
+    {
+        return callTool( executor, toolName, prompter, args, responseFormat, false );
+    }
+
+    private ToolCallOutcome callTool( ToolExecutor executor, String toolName, UserPrompter prompter, Map<String, Object> args,
+            ToolResponseFormat responseFormat, boolean allowRunning )
     {
         try
         {
-            executor.validateArguments( tool.name(), args );
-            var annotation = executor.getToolAnnotation( tool.name() );
+            executor.validateArguments( toolName, args );
+            var annotation = executor.getToolAnnotation( toolName );
+            String confirm = annotation.map( com.github.gradusnikov.eclipse.assistai.mcp.annotations.Tool::confirm ).orElse( "" );
+            GateOutcome outcome = confirmationGate.check( toolName, confirm, args, prompter );
+            if ( outcome instanceof GateOutcome.Denied denied )
+            {
+                return new ToolCallOutcome.Completed( denied.toCallToolResult() );
+            }
+            if ( outcome instanceof GateOutcome.InputRequired required )
+            {
+                return new ToolCallOutcome.ConfirmationRequired( required.message() );
+            }
             boolean longExecution = annotation.map( com.github.gradusnikov.eclipse.assistai.mcp.annotations.Tool::longExecution ).orElse( Boolean.FALSE );
+            if ( longExecution && allowRunning )
+            {
+                return startLongTool( executor, toolName, args, annotation.get(), responseFormat );
+            }
             if ( longExecution )
             {
-                return executeLongTool( executor, tool, args, annotation.get(), responseFormat );
+                return new ToolCallOutcome.Completed( executeLongTool( executor, toolName, args, annotation.get(), responseFormat ) );
             }
-            var result = executor.call( tool.name(), args ).get();
-            return createCallToolResult( result, responseFormat );
+            var result = executor.call( toolName, args ).get();
+            return new ToolCallOutcome.Completed( createCallToolResult( result, responseFormat ) );
         }
         catch ( Exception e )
         {
-            logger.error( e.getMessage(), e );
-            return createErrorResult( e );
+            if ( logger != null )
+            {
+                logger.error( e.getMessage(), e );
+            }
+            return new ToolCallOutcome.Completed( createErrorResult( e ) );
         }
     }
 
@@ -165,18 +346,18 @@ public class McpServerFactory
      * was thrown away.
      *
      * @param executor       The tool executor
-     * @param tool           The tool definition
+     * @param toolName       The tool's name
      * @param args           The arguments for the tool call
      * @param annotation     The annotation defining the long-running behavior
      * @param responseFormat The representation to include in the result
      *
      * @return The inline result or an operation hand-off
      */
-    private CallToolResult executeLongTool( ToolExecutor executor, McpSchema.Tool tool, Map<String, Object> args,
+    private CallToolResult executeLongTool( ToolExecutor executor, String toolName, Map<String, Object> args,
             com.github.gradusnikov.eclipse.assistai.mcp.annotations.Tool annotation, ToolResponseFormat responseFormat )
     {
-        Operation operation = operationRegistry.register( tool.name(), describeArguments( args ) );
-        var future = executor.call( tool.name(), args, operation );
+        Operation operation = operationRegistry.register( toolName, describeArguments( args ) );
+        var future = executor.call( toolName, args, operation );
         operationRegistry.attachFuture( operation, future );
 
         int inlineWait = resolveInlineWait( args, annotation );
@@ -188,6 +369,34 @@ public class McpServerFactory
             return McpSchema.CallToolResult.builder().addContent( createTextContent( String.valueOf( result ) ) ).isError( true ).build();
         }
         return createCallToolResult( result, responseFormat );
+    }
+
+    /**
+     * Starts a long-execution tool as an {@link Operation}, waits inline as long as the
+     * annotation allows, and hands back the running work if it has not finished.
+     */
+    private ToolCallOutcome startLongTool( ToolExecutor executor, String toolName, Map<String, Object> args,
+            com.github.gradusnikov.eclipse.assistai.mcp.annotations.Tool annotation, ToolResponseFormat responseFormat ) throws InterruptedException
+    {
+        Operation operation = operationRegistry.register( toolName, describeArguments( args ) );
+        var future = executor.call( toolName, args, operation );
+        operationRegistry.attachFuture( operation, future );
+        CompletableFuture<CallToolResult> result = future.handle( ( value, error ) -> error == null ? createCallToolResult( value, responseFormat )
+                : createErrorResult( error instanceof Exception exception ? exception : new RuntimeException( error ) ) );
+
+        int inlineWait = resolveInlineWait( args, annotation );
+        if ( inlineWait > 0 )
+        {
+            try
+            {
+                return new ToolCallOutcome.Completed( result.get( inlineWait, java.util.concurrent.TimeUnit.SECONDS ) );
+            }
+            catch ( java.util.concurrent.TimeoutException | java.util.concurrent.ExecutionException e )
+            {
+                // still running - handed over below
+            }
+        }
+        return result.isDone() ? new ToolCallOutcome.Completed( result.join() ) : new ToolCallOutcome.Running( operation, result );
     }
 
     /**
@@ -491,11 +700,11 @@ public class McpServerFactory
      * @param prefix         The optional tool-name prefix
      * @param responseFormat The representation returned by the operation tools
      *
-     * @return The shared operation tool specifications
+     * @return The shared operation tool bindings
      */
-    private List<SyncToolSpecification> createOperationToolSpecifications( String prefix, ToolResponseFormat responseFormat )
+    private List<ToolBinding> bindOperationTools( String prefix, ToolResponseFormat responseFormat )
     {
-        return createToolSpecifications( new OperationTools( operationRegistry ), Collections.emptySet(), prefix, responseFormat );
+        return bindTools( new OperationTools( operationRegistry ), Collections.emptySet(), prefix, responseFormat );
     }
 
     static final class OperationTools
@@ -615,6 +824,8 @@ public class McpServerFactory
         var toolSpecifications = createToolSpecifications( serverImplementation, excludedTools, toolPrefix );
         var capabilities = createCapabilities();
         return McpServer.sync( transportProvider ).serverInfo( info ).capabilities( capabilities ).tools( toolSpecifications )
+                .resources( createSkillResources( serverImplementation, toolPrefix ) )
+                .requestTimeout( serverRequestTimeout() )
                 .jsonMapper( new JacksonMcpJsonMapperSupplier().get() ).jsonSchemaValidator( createJsonSchemaValidator() ).build();
     }
 
@@ -638,7 +849,56 @@ public class McpServerFactory
         var toolSpecifications = createToolSpecifications( serverImplementation, excludedTools, toolPrefix );
         var capabilities = createCapabilities();
         return McpServer.sync( transportProvider ).serverInfo( info ).capabilities( capabilities ).tools( toolSpecifications )
+                .resources( createSkillResources( serverImplementation, toolPrefix ) )
+                .requestTimeout( serverRequestTimeout() )
                 .jsonMapper( new JacksonMcpJsonMapperSupplier().get() ).jsonSchemaValidator( createJsonSchemaValidator() ).build();
+    }
+
+    /**
+     * The skills shipped for a server, as plain resources. Legacy clients have no
+     * skills extension, but a resource-aware one can still list and read the files at
+     * the same {@code skill://} URIs the 2026-07-28 server publishes.
+     */
+    private List<McpServerFeatures.SyncResourceSpecification> createSkillResources( Object serverImplementation, String toolPrefix )
+    {
+        SkillRepository skills = SkillRepository.forServer( serverName( serverImplementation ), toolPrefix );
+        List<McpServerFeatures.SyncResourceSpecification> resources = new ArrayList<>();
+        for ( SkillRepository.SkillFile file : skills.files() )
+        {
+            var resource = McpSchema.Resource.builder().uri( file.uri() ).name( file.uri().substring( SkillRepository.SCHEME.length() ) )
+                    .mimeType( file.mimeType() ).size( file.size() ).build();
+            McpSchema.ResourceContents contents = file.mimeType().startsWith( "text/" ) || "application/json".equals( file.mimeType() )
+                    ? new McpSchema.TextResourceContents( file.uri(), file.mimeType(), file.text() )
+                    : new McpSchema.BlobResourceContents( file.uri(), file.mimeType(), java.util.Base64.getEncoder().encodeToString( file.bytes() ) );
+            resources.add( new McpServerFeatures.SyncResourceSpecification( resource,
+                    ( exchange, request ) -> new McpSchema.ReadResourceResult( List.of( contents ) ) ) );
+        }
+        return resources;
+    }
+
+    /**
+     * The deadline for requests the server sends to its client. The only such request
+     * that waits on a person is a confirmation, and each confirmation enforces its own
+     * deadline - the timeout in force when it is asked - so this is just a ceiling above
+     * every timeout the gate honours. Fixing the confirmation timeout here instead would
+     * freeze it at server build time.
+     */
+    private static java.time.Duration serverRequestTimeout()
+    {
+        return ConfirmationGate.maxTimeout().plusSeconds( 30 );
+    }
+
+    /**
+     * @return the gate that decides whether a tool declaring a confirmation may run
+     */
+    public ConfirmationGate getConfirmationGate()
+    {
+        return confirmationGate;
+    }
+
+    private UserPrompter prompterFor( McpSyncServerExchange exchange )
+    {
+        return new ExchangeUserPrompter( exchange, confirmationGate.timeout() );
     }
 
     static JsonSchemaValidator createJsonSchemaValidator()
@@ -658,11 +918,11 @@ public class McpServerFactory
 
     private List<SyncToolSpecification> createToolSpecifications( Object serverImplementation, Collection<String> excludedTools, String toolPrefix )
     {
-        return createToolSpecifications( serverImplementation, excludedTools, toolPrefix, currentResponseFormat() );
+        return toSpecifications( bindTools( serverImplementation, excludedTools, toolPrefix ) );
     }
 
     /**
-     * Creates MCP tool specifications using a fixed response representation.
+     * Creates legacy tool specifications using a fixed response representation.
      *
      * @param serverImplementation The object containing annotated tool methods
      * @param excludedTools        Tool names that must not be registered
@@ -674,6 +934,46 @@ public class McpServerFactory
     List<SyncToolSpecification> createToolSpecifications( Object serverImplementation, Collection<String> excludedTools, String toolPrefix,
             ToolResponseFormat responseFormat )
     {
+        return toSpecifications( bindTools( serverImplementation, excludedTools, toolPrefix, responseFormat ) );
+    }
+
+    private List<SyncToolSpecification> toSpecifications( List<ToolBinding> bindings )
+    {
+        return bindings.stream()
+                .map( binding -> McpServerFeatures.SyncToolSpecification.builder().tool( binding.tool() )
+                        .callHandler( ( exchange, request ) -> executeCallTool( binding, prompterFor( exchange ), request.arguments() ) )
+                        .build() )
+                .collect( Collectors.toList() );
+    }
+
+    /**
+     * Binds the tools of an annotated server object - and, if any of them runs long,
+     * the shared operation tools - for registration with either protocol stack.
+     *
+     * @param serverImplementation The object containing annotated tool methods
+     * @param excludedTools        Tool names that must not be registered
+     * @param toolPrefix           The optional prefix added to registered tool names
+     * @return The bindings, in registration order
+     */
+    public List<ToolBinding> bindTools( Object serverImplementation, Collection<String> excludedTools, String toolPrefix )
+    {
+        requireMcpServerAnnotation( serverImplementation );
+        return bindTools( serverImplementation, excludedTools, toolPrefix, currentResponseFormat() );
+    }
+
+    /**
+     * Binds tools using a fixed response representation.
+     *
+     * @param serverImplementation The object containing annotated tool methods
+     * @param excludedTools        Tool names that must not be registered
+     * @param toolPrefix           The optional prefix added to registered tool names
+     * @param responseFormat       The representation returned by the registered handlers
+     *
+     * @return The bindings, in registration order
+     */
+    private List<ToolBinding> bindTools( Object serverImplementation, Collection<String> excludedTools, String toolPrefix,
+            ToolResponseFormat responseFormat )
+    {
         var excluded = Set.copyOf( excludedTools );
         var prefix = ( toolPrefix != null && !toolPrefix.isBlank() ) ? toolPrefix : "";
         var executor = new ToolExecutor( serverImplementation );
@@ -682,12 +982,11 @@ public class McpServerFactory
         {
             logger.warn( "No tools found in " + serverImplementation.getClass() );
         }
-        var toolSpecifications = tools.stream().filter( tool -> !excluded.contains( tool.name() ) ).map( tool -> {
+        var bindings = tools.stream().filter( tool -> !excluded.contains( tool.name() ) ).map( tool -> {
             var prefixedTool = prefix.isEmpty() ? tool
                     : McpSchema.Tool.builder( prefix + tool.name(), tool.inputSchema() ).title( prefix + tool.name() ).description( tool.description() )
                             .outputSchema( tool.outputSchema() ).annotations( tool.annotations() ).meta( tool.meta() ).build();
-            return McpServerFeatures.SyncToolSpecification.builder().tool( prefixedTool )
-                    .callHandler( ( exchange, request ) -> executeCallTool( executor, tool, request.arguments(), responseFormat ) ).build();
+            return new ToolBinding( prefixedTool, tool.name(), executor, responseFormat );
         } ).collect( Collectors.toList() );
 
         boolean hasLongExecutionTool = Arrays.stream( executor.getFunctions() )
@@ -695,12 +994,12 @@ public class McpServerFactory
                 .anyMatch( com.github.gradusnikov.eclipse.assistai.mcp.annotations.Tool::longExecution );
         if ( hasLongExecutionTool )
         {
-            var withOperationTools = new ArrayList<>( toolSpecifications );
-            createOperationToolSpecifications( prefix, responseFormat ).stream().filter( spec -> !excluded.contains( spec.tool().name() ) )
+            var withOperationTools = new ArrayList<>( bindings );
+            bindOperationTools( prefix, responseFormat ).stream().filter( binding -> !excluded.contains( binding.toolName() ) )
                     .forEach( withOperationTools::add );
             return withOperationTools;
         }
-        return toolSpecifications;
+        return bindings;
     }
 
     public List<String> listToolNames( Object serverImplementation )

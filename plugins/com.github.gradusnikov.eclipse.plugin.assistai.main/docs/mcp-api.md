@@ -13,7 +13,11 @@ tools/generate-mcp-api.sh
 
 Every tool argument is passed as a string, whatever the parameter means; a
 required parameter is marked `*`. Tools marked *long* run asynchronously and
-return an operation id to poll with `getOperationStatus`.
+return an operation id to poll with `getOperationStatus`. Tools marked
+*confirm* ask the user before they run, through MCP elicitation when the
+client supports it; the question asked is shown under **Confirmation**, and
+the confirmation policy preference decides what happens when a client
+cannot ask.
 
 ## Results
 
@@ -118,9 +122,11 @@ Create and open a new file in a specified project, creating any missing parent f
 
 **Returns** [`EditResult`](#editresult)
 
-### `deleteFile`
+### `deleteFile` *(confirm)*
 
 Deletes a file from the specified project. The content stays recoverable from Eclipse's Local History, and undoHistoryTimestamp in the result identifies the state holding it.
+
+**Confirmation** "Delete {filePath} from project {projectName}?"
 
 | Parameter | Type | | Description |
 |---|---|---|---|
@@ -430,9 +436,11 @@ Lists all resources currently cached in the Eclipse workspace context. Each entr
 
 **Returns** [`CachedResourcesResponse`](#cachedresourcesresponse)
 
-### `restoreFileVersion`
+### `restoreFileVersion` *(confirm)*
 
 Restores a file to a specific Local History version. The current content becomes a new history entry first, so the restore is itself undoable: the returned undoHistoryTimestamp addresses it. Use getFileHistory to find the historyTimestamp.
+
+**Confirmation** "Replace {filePath} in {projectName} with its local history version {historyTimestamp}?"
 
 | Parameter | Type | | Description |
 |---|---|---|---|
@@ -513,9 +521,11 @@ Creates a new branch. Does not switch to it - use gitCheckout to switch.
 
 **Returns** `String`
 
-### `gitDeleteBranch`
+### `gitDeleteBranch` *(confirm)*
 
 Deletes a branch. Cannot delete the currently checked-out branch. deleted says whether the branch is gone and deletedRefs lists the refs that were removed. A branch that is not fully merged is refused with deleted=false and a BRANCH_NOT_MERGED diagnostic; retry with force='true' to delete it anyway.
+
+**Confirmation** "Delete branch {branchName} in {projectName} (force: {force})?"
 
 | Parameter | Type | | Description |
 |---|---|---|---|
@@ -525,9 +535,11 @@ Deletes a branch. Cannot delete the currently checked-out branch. deleted says w
 
 **Returns** [`GitDeleteBranchResponse`](#gitdeletebranchresponse)
 
-### `gitDeleteTag`
+### `gitDeleteTag` *(confirm)*
 
 Deletes a local tag. Reports what was known about the tag before it was removed. A tag that does not exist is an error.
+
+**Confirmation** "Delete tag {tagName} in {projectName}?"
 
 | Parameter | Type | | Description |
 |---|---|---|---|
@@ -551,9 +563,11 @@ Shows a unified diff. Without revisions it compares the index with the working t
 
 **Returns** [`GitDiffResponse`](#gitdiffresponse)
 
-### `gitDiscardChanges`
+### `gitDiscardChanges` *(confirm)*
 
 Discards uncommitted modifications of tracked files by restoring their working-tree content from the index ('git checkout -- <path>'). Staged changes and untracked files are left alone. Paths are relative to the Eclipse project and may be comma-separated; '.' covers the whole project. This cannot be undone, so gitStash first when in doubt. Reports the files that were actually restored, each naming its Eclipse projectName, project-relative filePath and repoPath; a pattern matching no changed tracked file is totalFiles=0.
+
+**Confirmation** "Discard the uncommitted changes to {filePattern} in project {projectName}? They cannot be recovered."
 
 | Parameter | Type | | Description |
 |---|---|---|---|
@@ -614,9 +628,11 @@ Fetches and then merges - or with rebase='true' rebases onto - the upstream of t
 
 **Returns** [`GitPullResponse`](#gitpullresponse)
 
-### `gitPush` *(long)*
+### `gitPush` *(long)* *(confirm)*
 
 Pushes a local branch - the checked-out one by default - to a remote. status is PUSHED, UP_TO_DATE, REJECTED (the remote has commits the branch does not: gitPull first, or push again with force='true' to overwrite; a PUSH_REJECTED diagnostic says so) or FAILED (REMOTE_OPERATION_FAILED: unreachable, or credentials refused). updates reports each ref's outcome in Git's own words. setUpstream='true' makes the pushed branch the local branch's upstream, so later gitPull and gitPush calls need no arguments. HTTPS credentials come from EGit's secure store; SSH uses the IDE's keys and agent.
+
+**Confirmation** "Push {branch} of {projectName} to remote {remote} (force: {force})?"
 
 | Parameter | Type | | Description |
 |---|---|---|---|
@@ -684,9 +700,11 @@ Unstages files from the index (equivalent to 'git reset HEAD <file>'). Does not 
 
 **Returns** [`GitStageResponse`](#gitstageresponse)
 
-### `gitResetToRevision`
+### `gitResetToRevision` *(confirm)*
 
 Moves the checked-out branch to a revision ('git reset'). mode SOFT keeps the index and working tree, so the commits between become staged changes - the way to undo a commit while keeping its work ('HEAD~1'); MIXED (default) also resets the index; HARD also rewrites the working tree, which discards uncommitted work, and is how a conflicted merge, cherry-pick or revert is abandoned (HARD to HEAD). previousHead is the handle for undoing the reset. Every Eclipse project mapped into the repository is refreshed afterwards.
+
+**Confirmation** "Reset the checked-out branch of {projectName} to {revision} (mode: {mode})? A HARD reset discards uncommitted changes."
 
 | Parameter | Type | | Description |
 |---|---|---|---|

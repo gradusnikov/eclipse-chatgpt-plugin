@@ -120,7 +120,7 @@ public class EclipseContextMcpServer
         return localHistoryService.getFileHistoryContent( projectName, filePath, historyTimestamp );
     }
 
-    @Tool(name = "restoreFileVersion",
+    @Tool(name = "restoreFileVersion", confirm = "Replace {filePath} in {projectName} with its local history version {historyTimestamp}?",
           description = "Restores a file to a specific Local History version. "
                       + "The current content becomes a new history entry first, so the restore is itself "
                       + "undoable: the returned undoHistoryTimestamp addresses it. "

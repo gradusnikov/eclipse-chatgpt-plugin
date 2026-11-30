@@ -16,6 +16,7 @@ import org.eclipse.swt.events.SelectionEvent;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.layout.GridLayout;
 import org.eclipse.swt.widgets.Button;
+import org.eclipse.swt.widgets.Combo;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Group;
@@ -25,6 +26,8 @@ import org.eclipse.ui.IWorkbench;
 import org.eclipse.ui.IWorkbenchPreferencePage;
 
 import com.github.gradusnikov.eclipse.assistai.Activator;
+import com.github.gradusnikov.eclipse.assistai.mcp.elicitation.ConfirmationGate;
+import com.github.gradusnikov.eclipse.assistai.mcp.elicitation.ConfirmationPolicy;
 import com.github.gradusnikov.eclipse.assistai.mcp.http.HttpMcpServerPreferences;
 
 /**
@@ -44,6 +47,8 @@ public class McpHttpServerPreferencePage extends PreferencePage implements IWork
     private Button copyTokenButton;
     private Label statusLabel;
     private Text endpointsText;
+    private Combo confirmationPolicyCombo;
+    private Text confirmationTimeoutText;
 
     @Override
     public void init(IWorkbench workbench)
@@ -63,6 +68,9 @@ public class McpHttpServerPreferencePage extends PreferencePage implements IWork
 
         // Server Configuration Group
         createServerConfigGroup(container);
+
+        // Tool confirmation Group
+        createConfirmationGroup(container);
 
         // Server Status Group
         createServerStatusGroup(container);
@@ -173,6 +181,33 @@ public class McpHttpServerPreferencePage extends PreferencePage implements IWork
         toolPrefixText.setLayoutData(toolPrefixData);
     }
 
+    private void createConfirmationGroup(Composite parent)
+    {
+        Group group = new Group(parent, SWT.NONE);
+        group.setText("Tool Confirmation");
+        group.setLayout(new GridLayout(2, false));
+        group.setLayoutData(new GridData(SWT.FILL, SWT.TOP, true, false));
+
+        Label policyLabel = new Label(group, SWT.NONE);
+        policyLabel.setText("Confirm destructive tools:");
+
+        confirmationPolicyCombo = new Combo(group, SWT.DROP_DOWN | SWT.READ_ONLY);
+        for (ConfirmationPolicy policy : ConfirmationPolicy.values())
+        {
+            confirmationPolicyCombo.add(policy.label());
+        }
+        confirmationPolicyCombo.setToolTipText("Tools such as deleteFile or gitPush ask the user before they run, through MCP "
+                + "elicitation, when the client supports it. Applies to the HTTP servers and the AssistAI chat.");
+        confirmationPolicyCombo.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false));
+
+        Label timeoutLabel = new Label(group, SWT.NONE);
+        timeoutLabel.setText("Answer timeout (seconds):");
+
+        confirmationTimeoutText = new Text(group, SWT.BORDER);
+        confirmationTimeoutText.setToolTipText("How long the user has to answer a confirmation before the tool call is refused");
+        confirmationTimeoutText.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false));
+    }
+
     private void createServerStatusGroup(Composite parent)
     {
         Group statusGroup = new Group(parent, SWT.NONE);
@@ -262,6 +297,21 @@ public class McpHttpServerPreferencePage extends PreferencePage implements IWork
             return false;
         }
 
+        try
+        {
+            int timeout = Integer.parseInt(confirmationTimeoutText.getText().trim());
+            if (timeout < 1 || timeout > ConfirmationGate.MAX_TIMEOUT_SECONDS)
+            {
+                showError("Confirmation timeout must be between 1 and " + ConfirmationGate.MAX_TIMEOUT_SECONDS + " seconds");
+                return false;
+            }
+        }
+        catch (NumberFormatException e)
+        {
+            showError("Confirmation timeout must be a valid number");
+            return false;
+        }
+
         // Validate hostname
         String hostname = hostnameText.getText().trim();
         if (hostname.isEmpty())
@@ -280,8 +330,11 @@ public class McpHttpServerPreferencePage extends PreferencePage implements IWork
         String token = tokenText.getText().trim();
         String toolPrefix = toolPrefixText.getText().trim();
         boolean enabled = enabledCheckbox.getSelection();
+        int policyIndex = confirmationPolicyCombo.getSelectionIndex();
+        ConfirmationPolicy policy = policyIndex < 0 ? ConfirmationPolicy.defaultPolicy() : ConfirmationPolicy.values()[policyIndex];
+        int confirmationTimeout = Integer.parseInt(confirmationTimeoutText.getText().trim());
 
-        presenter.savePreferences(port, hostname, token, toolPrefix, enabled);
+        presenter.savePreferences(port, hostname, token, toolPrefix, enabled, policy, confirmationTimeout);
     }
 
     @Override
@@ -305,6 +358,14 @@ public class McpHttpServerPreferencePage extends PreferencePage implements IWork
             tokenText.setText(prefs.token());
             toolPrefixText.setText( prefs.toolPrefix() != null ? prefs.toolPrefix() : "" );
         });
+    }
+
+    public void updateConfirmation( ConfirmationPolicy policy, int timeoutSeconds )
+    {
+        uiSync.asyncExec(() -> {
+            confirmationPolicyCombo.select( policy.ordinal() );
+            confirmationTimeoutText.setText( Integer.toString( timeoutSeconds ) );
+        } );
     }
 
     public void updateHttpMcpEnbled( boolean enabled )

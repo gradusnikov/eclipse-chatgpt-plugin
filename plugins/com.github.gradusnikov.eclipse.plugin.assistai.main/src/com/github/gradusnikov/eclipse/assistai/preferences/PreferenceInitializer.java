@@ -8,6 +8,8 @@ import java.util.UUID;
 
 import com.github.gradusnikov.eclipse.assistai.Activator;
 import com.github.gradusnikov.eclipse.assistai.mcp.McpServerRepository;
+import com.github.gradusnikov.eclipse.assistai.mcp.elicitation.ConfirmationGate;
+import com.github.gradusnikov.eclipse.assistai.mcp.elicitation.ConfirmationPolicy;
 import com.github.gradusnikov.eclipse.assistai.models.ModelApiDescriptor;
 import com.github.gradusnikov.eclipse.assistai.models.ModelApiDescriptorRepository;
 import com.github.gradusnikov.eclipse.assistai.models.ToolResponseFormat;
@@ -61,6 +63,8 @@ public class PreferenceInitializer extends AbstractPreferenceInitializer
         store.setDefault(PreferenceConstants.ASSISTAI_MCP_HTTP_HOSTNAME, "localhost");
         store.setDefault(PreferenceConstants.ASSISTAI_MCP_HTTP_PORT, 8080);
         store.setDefault(PreferenceConstants.ASSISTAI_MCP_HTTP_ENABLED, false);
+        store.setDefault(PreferenceConstants.ASSISTAI_MCP_CONFIRMATION_POLICY, ConfirmationPolicy.defaultPolicy().name());
+        store.setDefault(PreferenceConstants.ASSISTAI_MCP_CONFIRMATION_TIMEOUT_SECONDS, ConfirmationGate.DEFAULT_TIMEOUT_SECONDS);
         // Generate auth token once and persist it — using setDefault(randomUUID) would
         // produce a new token on every Eclipse restart since defaults are not persisted.
         initializeAuthToken( store );

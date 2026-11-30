@@ -18,8 +18,10 @@ import org.eclipse.e4.ui.workbench.lifecycle.PostWorkbenchClose;
 import com.github.gradusnikov.eclipse.assistai.mcp.McpServerDescriptor;
 import com.github.gradusnikov.eclipse.assistai.mcp.McpServerFactory;
 import com.github.gradusnikov.eclipse.assistai.mcp.McpServerRepository;
+import com.github.gradusnikov.eclipse.assistai.mcp.modern.ModernMcpServerFactory;
 
 import io.modelcontextprotocol.json.jackson2.JacksonMcpJsonMapperSupplier;
+import io.modelcontextprotocol.modern.server.transport.HttpServletMcpTransport;
 import io.modelcontextprotocol.server.McpSyncServer;
 import io.modelcontextprotocol.server.transport.HttpServletStreamableServerTransportProvider;
 import jakarta.annotation.PostConstruct;
@@ -33,11 +35,20 @@ public class HttpMcpServerRegistry
 {
     
     private static String MCP_ENDPOINT = "/mcp";
+
+    /**
+     * Where each server is also served by the 2026-07-28 protocol alone. The main
+     * endpoint speaks both protocols; this one lets a modern client reach a server
+     * without the routing in between, e.g. to rule the routing out when diagnosing.
+     */
+    private static String MODERN_ONLY_ENDPOINT = "/mcp2";
     
     private final HttpMcpServerPreferencesProvider httpServerPreferncesProvider;
     private final McpServerRepository mcpServerRepository;
     private final McpServerFactory mcpServerFactory;
+    private final ModernMcpServerFactory modernMcpServerFactory;
     private final ILog logger;
+    private final List<io.modelcontextprotocol.modern.server.McpServer> modernServers;
     
     private final List<McpSyncServer> servers;
     private final ArrayList<String> endpoints;
@@ -50,15 +61,19 @@ public class HttpMcpServerRegistry
     @Inject
     public HttpMcpServerRegistry( HttpMcpServerPreferencesProvider serverPreferncesProvider,
                                   McpServerRepository mcpServerRepository, 
-                                  McpServerFactory mcpServerFactory, 
+                                  McpServerFactory mcpServerFactory,
+                                  ModernMcpServerFactory modernMcpServerFactory,
                                   ILog logger )
     {
         Objects.requireNonNull( serverPreferncesProvider );
         Objects.requireNonNull( mcpServerRepository );
         Objects.requireNonNull( mcpServerFactory );
+        Objects.requireNonNull( modernMcpServerFactory );
         Objects.requireNonNull( logger );
         this.httpServerPreferncesProvider = serverPreferncesProvider;
         this.mcpServerFactory = mcpServerFactory;
+        this.modernMcpServerFactory = modernMcpServerFactory;
+        this.modernServers = new ArrayList<>();
         this.mcpServerRepository = mcpServerRepository;
         this.logger = logger;
         
@@ -75,6 +90,7 @@ public class HttpMcpServerRegistry
     public void handleShutdown()
     {
         servers.forEach( McpSyncServer::closeGracefully );
+        modernServers.forEach( io.modelcontextprotocol.modern.server.McpServer::closeGracefully );
         if ( tomcat != null )
         {
             try
@@ -113,7 +129,23 @@ public class HttpMcpServerRegistry
                 var transportProvider = createStreamableHttpTransportProvider( updated.name() );
                 var server = mcpServerFactory.createSyncServer( implementation, transportProvider, updated.excludedTools(), toolPrefix );
                 servers.add( server );
-                addServlet(context, updated.name(), transportProvider);  // Pass context and name
+
+                // The same tools over the 2026-07-28 protocol. The modern server is
+                // stateless, so one instance serves both of its mounts.
+                var modernServer = modernMcpServerFactory.createServer( implementation, updated.excludedTools(), toolPrefix );
+                modernServers.add( modernServer );
+                var modernTransport = HttpServletMcpTransport.builder( modernServer )
+                        .jsonMapper( jsonMapperSupplier.get() )
+                        .endpoint( MCP_ENDPOINT + "/" + updated.name() )
+                        .build();
+                addServlet( context, updated.name(), new DualProtocolServlet( transportProvider, modernTransport, jsonMapperSupplier.get() ) );
+
+                var modernOnlyEndpoint = MODERN_ONLY_ENDPOINT + "/" + updated.name();
+                var modernOnly = HttpServletMcpTransport.builder( modernServer )
+                        .jsonMapper( jsonMapperSupplier.get() )
+                        .endpoint( modernOnlyEndpoint )
+                        .build();
+                mountServlet( context, "mcpModernServlet_" + updated.name(), modernOnlyEndpoint, modernOnly );
             }
         }
     }
@@ -121,16 +153,21 @@ public class HttpMcpServerRegistry
     private void addServlet(Context context, String serverName, Servlet servlet)
     {
         // Add transport servlet to the shared context
-        var wrapper = context.createWrapper();
-        wrapper.setName("mcpServlet_" + serverName);  // Unique name per server
-        wrapper.setServlet(servlet);
-        wrapper.setLoadOnStartup(1);
-        wrapper.setAsyncSupported(true);
-        context.addChild(wrapper);
-        context.addServletMappingDecoded(MCP_ENDPOINT + "/" + serverName + "/*", "mcpServlet_" + serverName);
+        mountServlet( context, "mcpServlet_" + serverName, MCP_ENDPOINT + "/" + serverName, servlet );
 
         // Track the endpoint
         endpoints.add(serverName);
+    }
+
+    private void mountServlet( Context context, String wrapperName, String endpoint, Servlet servlet )
+    {
+        var wrapper = context.createWrapper();
+        wrapper.setName( wrapperName ); // Unique name per servlet
+        wrapper.setServlet( servlet );
+        wrapper.setLoadOnStartup( 1 );
+        wrapper.setAsyncSupported( true );
+        context.addChild( wrapper );
+        context.addServletMappingDecoded( endpoint + "/*", wrapperName );
     }
 
     private HttpServletStreamableServerTransportProvider createStreamableHttpTransportProvider( String name )
@@ -172,6 +209,15 @@ public class HttpMcpServerRegistry
         return tomcat;
     }
 
+    /**
+     * @return the port the server actually listens on - the configured one, or the one
+     *         the system assigned when port 0 is configured - or -1 when not running
+     */
+    public int getLocalPort()
+    {
+        return isRunning() ? tomcat.getConnector().getLocalPort() : -1;
+    }
+
     public boolean isRunning()
     {
         return tomcat != null && LifecycleState.STARTED.equals( tomcat.getServer().getState() );
@@ -182,6 +228,8 @@ public class HttpMcpServerRegistry
         // Full teardown
         servers.forEach( McpSyncServer::closeGracefully );
         servers.clear();
+        modernServers.forEach( io.modelcontextprotocol.modern.server.McpServer::closeGracefully );
+        modernServers.clear();
         endpoints.clear();
 
         if ( tomcat != null )
