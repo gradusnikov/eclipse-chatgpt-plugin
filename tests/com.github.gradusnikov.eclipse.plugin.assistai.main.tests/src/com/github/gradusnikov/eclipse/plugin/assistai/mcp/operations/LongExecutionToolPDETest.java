@@ -162,7 +162,9 @@ public class LongExecutionToolPDETest
         // tool thread alone would not.
         assertTrue( hookRan.get() );
         waitFor( () -> operation.getState() == OperationState.CANCELLED );
-        assertTrue( server.interrupted.get() );
+        // The state flips on the cancelling thread; the tool thread records its own
+        // interrupt a moment later, so that has to be waited for as well.
+        waitFor( server.interrupted::get );
 
         String status = registry.getOperationStatus( operation.getId(), 0, 0, 0 );
         assertTrue( status.contains( "CANCELLED" ), status );
