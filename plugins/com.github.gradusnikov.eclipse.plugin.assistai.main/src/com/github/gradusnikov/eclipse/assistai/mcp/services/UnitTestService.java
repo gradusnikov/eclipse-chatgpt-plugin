@@ -40,6 +40,9 @@ import org.eclipse.core.resources.ResourcesPlugin;
 import org.eclipse.core.runtime.CoreException;
 import org.eclipse.core.runtime.ILog;
 import org.eclipse.core.runtime.NullProgressMonitor;
+import org.eclipse.core.runtime.Platform;
+import org.eclipse.core.runtime.jobs.IJobManager;
+import org.eclipse.core.runtime.jobs.Job;
 import org.eclipse.debug.core.DebugPlugin;
 import org.eclipse.debug.core.ILaunchConfiguration;
 import org.eclipse.debug.core.ILaunchConfigurationType;
@@ -175,7 +178,7 @@ public class UnitTestService {
                             result.failureTrace(), result.traceTruncated(), result.source(),
                             result.executionTime() ) );
                     case SKIPPED, UNKNOWN -> skipped.add( new SkippedTestResult( result.className(),
-                            result.testName(), result.message() ) );
+                            result.testName(), result.message(), List.of() ) );
                     case PASSED -> { /* counted only */ }
                 }
             }
@@ -541,6 +544,42 @@ public class UnitTestService {
      */
     private static final String DEBUG_CORE_NODE = "org.eclipse.debug.core";
     private static final String PREF_ENABLE_STATUS_HANDLERS = DEBUG_CORE_NODE + ".PREF_ENABLE_STATUS_HANDLERS";
+
+    /**
+     * Waits, at most {@code maxMillis}, for the workspace builds that are running or
+     * scheduled - an auto-build an edit just set off, or a manual build - as the IDE's
+     * "Run As" waits for them before it launches, so that a test is not run from the class
+     * files of before the edit.
+     */
+    public static void awaitBuilds( long maxMillis )
+    {
+        IJobManager jobs = Job.getJobManager();
+        long deadline = System.currentTimeMillis() + maxMillis;
+        while ( ( jobs.find( ResourcesPlugin.FAMILY_AUTO_BUILD ).length > 0
+                || jobs.find( ResourcesPlugin.FAMILY_MANUAL_BUILD ).length > 0 )
+                && System.currentTimeMillis() < deadline )
+        {
+            try
+            {
+                Thread.sleep( 100 );
+            }
+            catch ( InterruptedException e )
+            {
+                Thread.currentThread().interrupt();
+                return;
+            }
+        }
+    }
+
+    /**
+     * The IDE's "Build (if required) before launching" preference, on by default: whether a
+     * launch builds the projects it runs first, as {@code DebugUITools.launch} has it do.
+     */
+    public static boolean buildBeforeLaunch()
+    {
+        return Platform.getPreferencesService().getBoolean( "org.eclipse.debug.ui",
+                "org.eclipse.debug.ui.build_before_launch", true, null );
+    }
 
     /** A {@code configuration.launch(...)} call that may throw, for {@link #launchWithoutStatusHandlerPrompts}. */
     @FunctionalInterface
@@ -1195,11 +1234,15 @@ public class UnitTestService {
                 long launchStartTime = System.currentTimeMillis();
                 final ILaunch[] launchRef = new ILaunch[1];
                 final CoreException[] launchError = new CoreException[1];
+                // As "Run As" does: wait for the builds an edit set off, then build if required.
+                awaitBuilds( operation.isPresent() ? TimeUnit.MINUTES.toMillis( MAX_TEST_RUN_MINUTES )
+                        : TimeUnit.SECONDS.toMillis( timeout ) );
+                boolean build = buildBeforeLaunch();
                 // Launch the tests
                 sync.syncExec(() -> {
                     try {
                         launchRef[0] = launchWithoutStatusHandlerPrompts(
-                                () -> configuration.launch(launchMode, new NullProgressMonitor()));
+                                () -> configuration.launch(launchMode, new NullProgressMonitor(), build));
                     } catch (CoreException e) {
                         // The launcher refused before any JVM started - a misconfigured launch
                         // or an unmet build-path requirement (e.g. JUnit 5 not on the build
@@ -1377,7 +1420,8 @@ public class UnitTestService {
         return resource instanceof IFile file ? file.getProjectRelativePath().toString() : null;
     }
 
-    private boolean likelyRequiresPdeHarness(IType type) throws JavaModelException
+    /** Whether the type's source uses workspace, UI or OSGi types: a heuristic over source text. */
+    static boolean likelyRequiresPdeHarness(IType type) throws JavaModelException
     {
         ICompilationUnit unit = type.getCompilationUnit();
         if (unit == null)

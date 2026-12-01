@@ -49,9 +49,9 @@ a `status` a caller can branch on, and `diagnostics` carrying a coded
 | [eclipse-coder](#eclipse-coder) | 23 |
 | [eclipse-context](#eclipse-context) | 7 |
 | [eclipse-git](#eclipse-git) | 30 |
-| [eclipse-ide](#eclipse-ide) | 43 |
+| [eclipse-ide](#eclipse-ide) | 45 |
 | [eclipse-pde](#eclipse-pde) | 6 |
-| [eclipse-runner](#eclipse-runner) | 18 |
+| [eclipse-runner](#eclipse-runner) | 19 |
 | [eclipse-tcpip-monitor](#eclipse-tcpip-monitor) | 14 |
 | [memory](#memory) | 6 |
 | [time](#time) | 2 |
@@ -928,6 +928,18 @@ Finds test classes and separates plain JUnit tests from PDE harness tests, which
 
 **Returns** [`TestClassesResponse`](#testclassesresponse)
 
+### `findTestNGTests`
+
+Lists a project's TestNG tests as TestNG runs them: each concrete test class with its source file, and each test with the groups, dependsOnMethods and dependsOnGroups TestNG reads for it - its own @Test merged with the class-level @Test of its class and superclasses, so an abstract base class's tests appear in each subclass and not on their own. groups lists every group with its tests. Tests TestNG does not run - enabled = false, or @Ignore on the method, its class, a superclass or its package - are left out of both and listed in disabledTests. Scope it to a package or one class; without either, the whole project's own source. likelyRequiresPdeHarness flags a class whose source uses workspace, UI or OSGi types: TestNG for Eclipse has no plug-in-test launcher, so runTestNGTests runs it in a plain JVM where those are missing. Reads source only, so TestNG for Eclipse is not needed. Use it to choose a target for runTestNGTests or createTestNGLaunchConfiguration.
+
+| Parameter | Type | | Description |
+|---|---|---|---|
+| `projectName` | string | \* | The Eclipse project to search (use listProjects to find it) |
+| `packageName` | string |  | Optional fully qualified package to limit the search to (e.g. 'com.example.service') |
+| `className` | string |  | Optional fully qualified class to list the tests of (e.g. 'com.example.FooTest') |
+
+**Returns** [`TestNGTestsResponse`](#testngtestsresponse)
+
 ### `formatCode`
 
 Formats code according to the current Eclipse formatter settings.
@@ -1257,6 +1269,27 @@ Runs a Maven build on a project exactly the way the IDE's Run As > Maven build d
 
 **Returns** [`MavenBuildResponse`](#mavenbuildresponse)
 
+### `runTestNGTests` *(long)*
+
+Runs TestNG tests through TestNG for Eclipse and returns their results in the shape runJUnitTests returns them: pass/fail/skip counts, each failure with its exception message, the frames in workspace source and the source location, and each skipped test with TestNG's reason and blockedBy - the dependencies, groups or failed configuration methods that kept it from running, each with how it ended. A failed configuration method (@BeforeClass and the like) is listed among the failures, its name followed by [configuration], and counted as an error. Data-provider invocations carry their arguments after the method name. Give exactly one target: className (one or more, comma-separated), packageName, suiteFile, or groups; methodName (one or more, comma-separated) narrows a single className to those methods. groups given with another target filters it to those groups instead of being the target (-groups), and excludeGroups leaves out the tests of those groups (-excludegroups); TestNG still runs the methods an included test depends on. rerunFailed, in place of a target, reruns the tests that failed or were skipped in the project's last TestNG run - this tool's or one started in the IDE - as the IDE's Rerun Failed Tests does: from the testng-failed.xml TestNG wrote, which keeps the run's parameters and group filters, holds what the tests depend on and, for a data provider, only the failed invocations; with the last run's VM arguments and environment unless vmArgs is given. As in the IDE, a method or class target also runs every test it depends on through dependsOnMethods and dependsOnGroups. Nothing is saved unless configurationName is given: then the configuration is saved under that name first; with configurationName and no target, that saved TestNG configuration is run as it is. Results are read from the testng-results.xml TestNG writes to the project's TestNG output directory, so runs in one project are run one at a time. Without TestNG for Eclipse, a target still runs, with TestNG's own org.testng.TestNG on the project's classpath, the same tests and results, but nothing is saved and nothing shows in the TestNG view; configurationName then fails with TESTNG_LAUNCH_TYPE_MISSING, as does a project without TestNG on its classpath. A TEST_TARGET_INCOMPLETE diagnostic is a warning: a dependency matches no test TestNG runs - on which TestNG stops the whole run - or the run leaves out something its tests depend on, or a requested method is disabled or not a test. As in the IDE, the workspace build is waited for, and the projects built if required, before the tests are launched.
+
+| Parameter | Type | | Description |
+|---|---|---|---|
+| `projectName` | string |  | The Eclipse project containing the tests (use listProjects to find it). With only configurationName, it may be omitted |
+| `className` | string |  | One or more fully qualified test class names, comma-separated (e.g. 'com.example.FooTest') |
+| `methodName` | string |  | One or more test method names within className, comma-separated (e.g. 'testCreate'). Requires exactly one className |
+| `packageName` | string |  | Fully qualified package whose tests to run (e.g. 'com.example.service') |
+| `suiteFile` | string |  | Project-relative path of a TestNG suite file (e.g. 'src/test/resources/testng.xml'), or the absolute path of one outside the project |
+| `groups` | string |  | Comma-separated TestNG group names (e.g. 'smoke,fast'): the target on their own, a filter on another target |
+| `excludeGroups` | string |  | Optional comma-separated TestNG group names whose tests are left out (e.g. 'slow,integration') |
+| `rerunFailed` | boolean |  | If true, rerun the tests that failed or were skipped in projectName's last TestNG run, from its testng-failed.xml as the IDE does, instead of a target. Default: false |
+| `configurationName` | string |  | Optional. With a target, save the configuration under this name before running it; without one, run the saved TestNG configuration of this name. Omit to run without saving anything |
+| `vmArgs` | string |  | Optional JVM arguments (e.g. '-Xmx512m -Dfoo=bar') |
+| `timeout` | integer |  | Maximum time in seconds to wait for the run (default: 60). Past it the call returns an operationId to poll with getOperationStatus while the run goes on |
+| `withCoverage` | boolean |  | If true, runs the tests with code coverage (requires EclEmma/JaCoCo installed). Default: false |
+
+**Returns** [`TestRunResponse`](#testrunresponse)
+
 ### `searchAndReplace` *(long)*
 
 Search and replace across multiple files in the workspace using Eclipse's text search engine. Reports per file how many occurrences were found and how many were replaced; the two differ when a file could not be fully updated.
@@ -1374,16 +1407,17 @@ Sets the active Eclipse target platform from a .target file, waits for it to loa
 
 ### `createTestNGLaunchConfiguration`
 
-Creates and saves a TestNG launch configuration - the one Eclipse's 'Run As > TestNG Test' saves - without launching it. Requires the TestNG for Eclipse plug-in; without it nothing is saved and diagnostics carry TESTNG_LAUNCH_TYPE_MISSING. Give exactly one target: className (optionally with methodName), packageName, suiteFile, or groups. For groups, the test classes declaring them in @Test(groups=...) are found in the project and the projects it requires, and reported as groupClasses. If a TestNG configuration of the same name exists it is updated in place (created=false); a configuration of any other type with that name is never overwritten (RESOURCE_ALREADY_EXISTS). Run the result with launchConfiguration(configurationName=...) and find it later with listLaunchConfigurations(typeFilter='testng'). As in the IDE, a method or class target also gets every test it depends on, transitively, through dependsOnMethods and dependsOnGroups (across classes too), in the same configuration; these are listed in dependencies, and entries that name no test in unresolvedDependencies. Priority does not add tests - it only orders those selected.
+Creates and saves a TestNG launch configuration - the one Eclipse's 'Run As > TestNG Test' saves - without launching it. Requires the TestNG for Eclipse plug-in; without it nothing is saved and diagnostics carry TESTNG_LAUNCH_TYPE_MISSING. Give exactly one target: className (one or more, comma-separated), packageName, suiteFile, or groups; methodName (one or more, comma-separated) narrows a single className to those methods. groups given with another target filters it to those groups instead of being the target (-groups), and excludeGroups leaves out the tests of those groups (-excludegroups); TestNG still runs the methods an included test depends on. For groups, the test classes declaring them in @Test(groups=...) are found in the project and the projects it requires, and reported as groupClasses. If a TestNG configuration of the same name exists it is updated in place (created=false); a configuration of any other type with that name is never overwritten (RESOURCE_ALREADY_EXISTS). Run it with (eclipse-ide MCP server).runTestNGTests(configurationName=...), which returns per-test results, or launchConfiguration(configurationName=...), and find it later with listLaunchConfigurations(typeFilter='testng'). As in the IDE, a method or class target also gets every test it depends on, transitively, through dependsOnMethods and dependsOnGroups (across classes too), in the same configuration; these are listed in dependencies, and entries that name no test TestNG runs - none, or a disabled one or one that is not a test - in unresolvedDependencies, on which TestNG stops the whole run (unless the test says ignoreMissingDependencies). As in the IDE, a package target adds none, and warnings names the groups its tests depend on, which the run will not add. Priority does not add tests - it only orders those selected.
 
 | Parameter | Type | | Description |
 |---|---|---|---|
 | `projectName` | string | \* | The Eclipse project containing the tests (use listProjects to find it) |
-| `className` | string |  | Fully qualified test class name (e.g. 'com.example.FooTest') |
-| `methodName` | string |  | Test method name within className (e.g. 'testCreate'). Requires className |
+| `className` | string |  | One or more fully qualified test class names, comma-separated (e.g. 'com.example.FooTest') |
+| `methodName` | string |  | One or more test method names within className, comma-separated (e.g. 'testCreate'). Requires exactly one className |
 | `packageName` | string |  | Fully qualified package whose tests to run (e.g. 'com.example.service') |
-| `suiteFile` | string |  | Project-relative path of a TestNG suite file (e.g. 'src/test/resources/testng.xml') |
-| `groups` | string |  | Comma-separated TestNG group names (e.g. 'smoke,fast') |
+| `suiteFile` | string |  | Project-relative path of a TestNG suite file (e.g. 'src/test/resources/testng.xml'), or the absolute path of one outside the project |
+| `groups` | string |  | Comma-separated TestNG group names (e.g. 'smoke,fast'): the target on their own, a filter on another target |
+| `excludeGroups` | string |  | Optional comma-separated TestNG group names whose tests are left out (e.g. 'slow,integration') |
 | `configurationName` | string |  | Optional name for the configuration. Default follows the IDE: the simple class name, 'Class.method', 'package <name>', or '<project>_<suite path with dots>' for a suite; '<project> groups <names>' for groups |
 | `vmArgs` | string |  | Optional JVM arguments (e.g. '-Xmx512m -Dfoo=bar') |
 | `programArgs` | string |  | Optional program arguments passed to TestNG |
@@ -1403,6 +1437,18 @@ Launches a Java application in debug mode. The application will stop at breakpoi
 | `timeout` | integer |  | Timeout in seconds to wait for completion. Use 0 to launch in background without waiting. Default: 0 |
 
 **Returns** [`LaunchResponse`](#launchresponse)
+
+### `deleteTestNGLaunchConfiguration` *(confirm)*
+
+Deletes a saved TestNG launch configuration, such as one createTestNGLaunchConfiguration or runTestNGTests(configurationName=...) saved. The name must be exact (names may contain commas, e.g. 'FooTest, ...'); a configuration of any other type is refused. runTestNGTests without configurationName saves nothing, so there is nothing to clean up after it.
+
+**Confirmation** "Delete the TestNG launch configuration {configurationName}?"
+
+| Parameter | Type | | Description |
+|---|---|---|---|
+| `configurationName` | string | \* | The exact name of the TestNG configuration to delete |
+
+**Returns** [`LaunchConfigurationDeletedResponse`](#launchconfigurationdeletedresponse)
 
 ### `evaluateExpression`
 
@@ -1438,7 +1484,7 @@ Rebuilds the debugged project and reports whether the new bytecode actually reac
 
 ### `launchConfiguration` *(long)*
 
-Launches an existing saved launch configuration by name, exactly as it would run from Eclipse's Run/Debug Configurations dialog (reusing its classpath, program/VM arguments, environment variables, working directory, and agent settings such as JRebel). Use listLaunchConfigurations to find the name. Unlike runJavaApplication/debugJavaApplication, this does NOT create a throwaway configuration. If timeout > 0, waits for the process to finish; if timeout = 0, launches in background and returns immediately. Reports status, exitCode (null when still running), timedOut, and separate stdout/stderr with truncation counts. For JUnit test launches (plain tests or plug-in tests), use the dedicated runJUnitTests (eclipse-ide) or runJUnitPluginTests (eclipse-pde) tools instead — they provide structured test results, per-test status, and polling support that this generic launcher does not. TestNG configurations, including those saved by createTestNGLaunchConfiguration, are run with this tool.
+Launches an existing saved launch configuration by name, exactly as it would run from Eclipse's Run/Debug Configurations dialog (reusing its classpath, program/VM arguments, environment variables, working directory, and agent settings such as JRebel). Use listLaunchConfigurations to find the name. Unlike runJavaApplication/debugJavaApplication, this does NOT create a throwaway configuration. If timeout > 0, waits for the process to finish; if timeout = 0, launches in background and returns immediately. Reports status, exitCode (null when still running), timedOut, and separate stdout/stderr with truncation counts. For test launches, use the dedicated runJUnitTests (eclipse-ide), runJUnitPluginTests (eclipse-pde) or runTestNGTests (eclipse-ide) tools instead — they provide structured test results, per-test status, and polling support that this generic launcher does not. runTestNGTests also runs a saved TestNG configuration by name.
 
 | Parameter | Type | | Description |
 |---|---|---|---|
@@ -2341,6 +2387,19 @@ Reads the content of the given web page and returns it as markdown, together wit
 | `namingWarnings` | `String`[] |
 | `summaryText` | `String` |
 
+### `TestNGTestsResponse`
+
+| Field | Type |
+|---|---|
+| `projectName` | `String` |
+| `totalClasses` | `int` |
+| `totalTests` | `int` |
+| `classes` | [`TestNGTestsResponseTestNGClass`](#testngtestsresponsetestngclass)[] |
+| `groups` | [`TestNGTestsResponseTestNGGroup`](#testngtestsresponsetestnggroup)[] |
+| `disabledTests` | `String`[] |
+| `diagnostics` | [`Diagnostic`](#diagnostic)[] |
+| `summaryText` | `String` |
+
 ### `ClassOutlineResponse`
 
 | Field | Type |
@@ -2651,8 +2710,10 @@ Reads the content of the given web page and returns it as markdown, together wit
 | `suites` | `String`[] |
 | `groups` | `String`[] |
 | `groupClasses` | `String`[] |
+| `excludedGroups` | `String`[] |
 | `dependencies` | `String`[] |
 | `unresolvedDependencies` | `String`[] |
+| `warnings` | `String`[] |
 | `diagnostics` | [`Diagnostic`](#diagnostic)[] |
 | `summaryText` | `String` |
 
@@ -2671,6 +2732,15 @@ Reads the content of the given web page and returns it as markdown, together wit
 | `durationMillis` | `long` |
 | `stdout` | [`LaunchResponseProcessOutput`](#launchresponseprocessoutput) |
 | `stderr` | [`LaunchResponseProcessOutput`](#launchresponseprocessoutput) |
+| `diagnostics` | [`Diagnostic`](#diagnostic)[] |
+| `summaryText` | `String` |
+
+### `LaunchConfigurationDeletedResponse`
+
+| Field | Type |
+|---|---|
+| `configurationName` | `String` |
+| `deleted` | `boolean` |
 | `diagnostics` | [`Diagnostic`](#diagnostic)[] |
 | `summaryText` | `String` |
 
@@ -3198,6 +3268,22 @@ Reads the content of the given web page and returns it as markdown, together wit
 | `filePath` | `String` |
 | `likelyRequiresPdeHarness` | `boolean` |
 
+### `TestNGTestsResponseTestNGClass`
+
+| Field | Type |
+|---|---|
+| `className` | `String` |
+| `filePath` | `String` |
+| `likelyRequiresPdeHarness` | `boolean` |
+| `tests` | [`TestNGTestsResponseTestNGTest`](#testngtestsresponsetestngtest)[] |
+
+### `TestNGTestsResponseTestNGGroup`
+
+| Field | Type |
+|---|---|
+| `name` | `String` |
+| `tests` | `String`[] |
+
 ### `ClassOutlineResponseStatus`
 
 `OK` \| `TYPE_NOT_FOUND` \| `NO_SOURCE` \| `ACCESS_DENIED`
@@ -3457,6 +3543,7 @@ Reads the content of the given web page and returns it as markdown, together wit
 | `className` | `String` |
 | `methodName` | `String` |
 | `reason` | `String` |
+| `blockedBy` | `String`[] |
 
 ### `TestRunResponseCoverageResult`
 
@@ -3706,7 +3793,7 @@ Reads the content of the given web page and returns it as markdown, together wit
 
 ### `DiagnosticCode`
 
-`RESOURCE_NOT_FOUND` \| `RESOURCE_NOT_ACCESSIBLE` \| `RESOURCE_ALREADY_EXISTS` \| `READ_ONLY_RESOURCE` \| `INVALID_RANGE` \| `VERSION_CONFLICT` \| `RESOURCE_VERSION_EXPIRED` \| `RESOURCE_OUT_OF_SYNC` \| `HISTORY_UNAVAILABLE` \| `TEXT_NOT_FOUND` \| `AMBIGUOUS_MATCH` \| `OVERLAPPING_EDITS` \| `INVALID_JAVA_EDIT` \| `REFACTORING_PRECONDITION_FAILED` \| `EDITOR_REVEAL_FAILED` \| `FORMATTER_FAILED` \| `PATCH_APPLY_FAILED` \| `MERGE_CONFLICT` \| `CHECKOUT_CONFLICT` \| `BRANCH_NOT_MERGED` \| `REVISION_NOT_FOUND` \| `WRONG_REPOSITORY_STATE` \| `UNCOMMITTED_CHANGES` \| `PUSH_REJECTED` \| `REMOTE_OPERATION_FAILED` \| `PROJECT_NOT_FOUND` \| `TEST_CLASS_NOT_FOUND` \| `TEST_PACKAGE_NOT_FOUND` \| `PDE_LAUNCH_TYPE_MISSING` \| `MAVEN_LAUNCH_TYPE_MISSING` \| `TESTNG_LAUNCH_TYPE_MISSING` \| `LAUNCH_CONFIGURATION_NOT_FOUND` \| `WORKSPACE_LOCKED` \| `OPERATION_TIMED_OUT` \| `DEPENDENCY_RESOLUTION_FAILED` \| `LAUNCH_FAILED` \| `TEST_RESULTS_NOT_REPORTED` \| `COVERAGE_UNAVAILABLE` \| `TCPIP_MONITOR_UNAVAILABLE` \| `MONITOR_START_FAILED` \| `VALIDATION_ERROR` \| `INTERNAL_ERROR`
+`RESOURCE_NOT_FOUND` \| `RESOURCE_NOT_ACCESSIBLE` \| `RESOURCE_ALREADY_EXISTS` \| `READ_ONLY_RESOURCE` \| `INVALID_RANGE` \| `VERSION_CONFLICT` \| `RESOURCE_VERSION_EXPIRED` \| `RESOURCE_OUT_OF_SYNC` \| `HISTORY_UNAVAILABLE` \| `TEXT_NOT_FOUND` \| `AMBIGUOUS_MATCH` \| `OVERLAPPING_EDITS` \| `INVALID_JAVA_EDIT` \| `REFACTORING_PRECONDITION_FAILED` \| `EDITOR_REVEAL_FAILED` \| `FORMATTER_FAILED` \| `PATCH_APPLY_FAILED` \| `MERGE_CONFLICT` \| `CHECKOUT_CONFLICT` \| `BRANCH_NOT_MERGED` \| `REVISION_NOT_FOUND` \| `WRONG_REPOSITORY_STATE` \| `UNCOMMITTED_CHANGES` \| `PUSH_REJECTED` \| `REMOTE_OPERATION_FAILED` \| `PROJECT_NOT_FOUND` \| `TEST_CLASS_NOT_FOUND` \| `TEST_PACKAGE_NOT_FOUND` \| `PDE_LAUNCH_TYPE_MISSING` \| `MAVEN_LAUNCH_TYPE_MISSING` \| `TESTNG_LAUNCH_TYPE_MISSING` \| `LAUNCH_CONFIGURATION_NOT_FOUND` \| `WORKSPACE_LOCKED` \| `OPERATION_TIMED_OUT` \| `DEPENDENCY_RESOLUTION_FAILED` \| `LAUNCH_FAILED` \| `TEST_RESULTS_NOT_REPORTED` \| `COVERAGE_UNAVAILABLE` \| `TEST_TARGET_INCOMPLETE` \| `TCPIP_MONITOR_UNAVAILABLE` \| `MONITOR_START_FAILED` \| `VALIDATION_ERROR` \| `INTERNAL_ERROR`
 
 ### `ResourceDescriptorResourceType`
 
@@ -3719,6 +3806,15 @@ Reads the content of the given web page and returns it as markdown, together wit
 ### `GitDiffResponseFileChangeType`
 
 `ADDED` \| `MODIFIED` \| `DELETED` \| `RENAMED` \| `COPIED`
+
+### `TestNGTestsResponseTestNGTest`
+
+| Field | Type |
+|---|---|
+| `methodName` | `String` |
+| `groups` | `String`[] |
+| `dependsOnMethods` | `String`[] |
+| `dependsOnGroups` | `String`[] |
 
 ### `CompilationProblemsResponseProblem`
 

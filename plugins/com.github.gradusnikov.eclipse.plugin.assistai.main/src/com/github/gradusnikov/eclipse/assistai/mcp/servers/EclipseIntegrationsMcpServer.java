@@ -32,6 +32,7 @@ import com.github.gradusnikov.eclipse.assistai.mcp.results.ReferencesResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.SearchReplaceResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.SearchResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.TestClassesResponse;
+import com.github.gradusnikov.eclipse.assistai.mcp.results.TestNGTestsResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.TestRunResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.TypeHierarchyResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.TypeResolutionResponse;
@@ -53,6 +54,8 @@ import com.github.gradusnikov.eclipse.assistai.mcp.services.OutlineService;
 import com.github.gradusnikov.eclipse.assistai.mcp.services.ProjectService;
 import com.github.gradusnikov.eclipse.assistai.mcp.services.ResourceService;
 import com.github.gradusnikov.eclipse.assistai.mcp.services.SearchService;
+import com.github.gradusnikov.eclipse.assistai.mcp.services.TestNGLaunchService;
+import com.github.gradusnikov.eclipse.assistai.mcp.services.TestNGRunService;
 import com.github.gradusnikov.eclipse.assistai.mcp.services.UnitTestService;
 import com.github.gradusnikov.eclipse.assistai.mcp.services.WorkspaceBuildService;
 import com.github.gradusnikov.eclipse.assistai.resources.ResourceReadResult;
@@ -91,6 +94,12 @@ public class EclipseIntegrationsMcpServer
 
     @Inject
     private UnitTestService     unitTestService;
+
+    @Inject
+    private TestNGRunService    testNGRunService;
+
+    @Inject
+    private TestNGLaunchService testNGLaunchService;
 
     @Inject
     private MavenService        mavenService;
@@ -513,6 +522,84 @@ public class EclipseIntegrationsMcpServer
         {
             return unitTestService.runAllTests( projectName, timeoutSeconds, coverage, launcherName, junitVersion );
         }
+    }
+
+    @Tool( name = "runTestNGTests",
+           description = "Runs TestNG tests through TestNG for Eclipse and returns their results in the shape runJUnitTests returns them: "
+               + "pass/fail/skip counts, each failure with its exception message, the frames in workspace source and the source location, "
+               + "and each skipped test with TestNG's reason and blockedBy - the dependencies, groups or failed configuration methods that kept it from running, each with how it ended. "
+               + "A failed configuration method (@BeforeClass and the like) is listed among the failures, its name followed by [configuration], and counted as an error. "
+               + "Data-provider invocations carry their arguments after the method name. "
+               + "Give exactly one target: className (one or more, comma-separated), packageName, suiteFile, or groups; methodName (one or more, comma-separated) narrows a single className to those methods. groups given with another target filters it to those groups instead of being the target (-groups), and excludeGroups leaves out the tests of those groups (-excludegroups); TestNG still runs the methods an included test depends on. "
+               + "rerunFailed, in place of a target, reruns the tests that failed or were skipped in the project's last TestNG run - this tool's or one started in the IDE - as the IDE's Rerun Failed Tests does: from the testng-failed.xml TestNG wrote, which keeps the run's parameters and group filters, holds what the tests depend on and, for a data provider, only the failed invocations; with the last run's VM arguments and environment unless vmArgs is given. "
+               + "As in the IDE, a method or class target also runs every test it depends on through dependsOnMethods and dependsOnGroups. "
+               + "Nothing is saved unless configurationName is given: then the configuration is saved under that name first; "
+               + "with configurationName and no target, that saved TestNG configuration is run as it is. "
+               + "Results are read from the testng-results.xml TestNG writes to the project's TestNG output directory, so runs in one project are run one at a time. "
+               + "Without TestNG for Eclipse, a target still runs, with TestNG's own org.testng.TestNG on the project's classpath, the same tests and results, but nothing is saved and nothing shows in the TestNG view; configurationName then fails with TESTNG_LAUNCH_TYPE_MISSING, as does a project without TestNG on its classpath. A TEST_TARGET_INCOMPLETE diagnostic is a warning: a dependency matches no test TestNG runs - on which TestNG stops the whole run - or the run leaves out something its tests depend on, or a requested method is disabled or not a test. "
+               + "As in the IDE, the workspace build is waited for, and the projects built if required, before the tests are launched.",
+           type = "object",
+           longExecution = true,
+           outputType = TestRunResponse.class )
+    public TestRunResponse runTestNGTests(
+            @ToolParam( name = "projectName",
+                        description = "The Eclipse project containing the tests (use listProjects to find it). With only configurationName, it may be omitted",
+                        required = false )
+            String projectName,
+            @ToolParam( name = "className", description = "One or more fully qualified test class names, comma-separated (e.g. 'com.example.FooTest')", required = false )
+            String className,
+            @ToolParam( name = "methodName", description = "One or more test method names within className, comma-separated (e.g. 'testCreate'). Requires exactly one className", required = false )
+            String methodName,
+            @ToolParam( name = "packageName", description = "Fully qualified package whose tests to run (e.g. 'com.example.service')", required = false )
+            String packageName,
+            @ToolParam( name = "suiteFile", description = "Project-relative path of a TestNG suite file (e.g. 'src/test/resources/testng.xml'), or the absolute path of one outside the project", required = false )
+            String suiteFile,
+            @ToolParam( name = "groups", description = "Comma-separated TestNG group names (e.g. 'smoke,fast'): the target on their own, a filter on another target", required = false )
+            String groups,
+            @ToolParam( name = "excludeGroups", description = "Optional comma-separated TestNG group names whose tests are left out (e.g. 'slow,integration')", required = false )
+            String excludeGroups,
+            @ToolParam( name = "rerunFailed", type = "boolean",
+                        description = "If true, rerun the tests that failed or were skipped in projectName's last TestNG run, from its testng-failed.xml as the IDE does, instead of a target. Default: false",
+                        required = false )
+            String rerunFailed,
+            @ToolParam( name = "configurationName",
+                        description = "Optional. With a target, save the configuration under this name before running it; "
+                            + "without one, run the saved TestNG configuration of this name. Omit to run without saving anything",
+                        required = false )
+            String configurationName,
+            @ToolParam( name = "vmArgs", description = "Optional JVM arguments (e.g. '-Xmx512m -Dfoo=bar')", required = false )
+            String vmArgs,
+            @ToolParam( name = "timeout", type = "integer",
+                        description = "Maximum time in seconds to wait for the run (default: 60). Past it the call returns an operationId to poll with getOperationStatus while the run goes on",
+                        required = false )
+            String timeout,
+            @ToolParam( name = "withCoverage", type = "boolean",
+                        description = "If true, runs the tests with code coverage (requires EclEmma/JaCoCo installed). Default: false",
+                        required = false )
+            String withCoverage )
+    {
+        int timeoutSeconds = Optional.ofNullable( timeout ).filter( t -> !t.isBlank() ).map( Integer::parseInt ).orElse( 60 );
+        boolean rerun = Optional.ofNullable( rerunFailed ).map( Boolean::parseBoolean ).orElse( false );
+        boolean coverage = Optional.ofNullable( withCoverage ).map( Boolean::parseBoolean ).orElse( false );
+        return testNGRunService.run( new TestNGLaunchService.Request( projectName, className, methodName, packageName,
+                suiteFile, groups, excludeGroups, List.of(), configurationName, vmArgs, null ), rerun, coverage,
+                timeoutSeconds );
+    }
+
+    @Tool( name = "findTestNGTests", type = "object", outputType = TestNGTestsResponse.class,
+           description = "Lists a project's TestNG tests as TestNG runs them: each concrete test class with its source file, and each test with the groups, dependsOnMethods and dependsOnGroups TestNG reads for it - its own @Test merged with the class-level @Test of its class and superclasses, so an abstract base class's tests appear in each subclass and not on their own. "
+               + "groups lists every group with its tests. Tests TestNG does not run - enabled = false, or @Ignore on the method, its class, a superclass or its package - are left out of both and listed in disabledTests. Scope it to a package or one class; without either, the whole project's own source. "
+               + "likelyRequiresPdeHarness flags a class whose source uses workspace, UI or OSGi types: TestNG for Eclipse has no plug-in-test launcher, so runTestNGTests runs it in a plain JVM where those are missing. "
+               + "Reads source only, so TestNG for Eclipse is not needed. Use it to choose a target for runTestNGTests or createTestNGLaunchConfiguration." )
+    public TestNGTestsResponse findTestNGTests(
+            @ToolParam( name = "projectName", description = "The Eclipse project to search (use listProjects to find it)" )
+            String projectName,
+            @ToolParam( name = "packageName", description = "Optional fully qualified package to limit the search to (e.g. 'com.example.service')", required = false )
+            String packageName,
+            @ToolParam( name = "className", description = "Optional fully qualified class to list the tests of (e.g. 'com.example.FooTest')", required = false )
+            String className )
+    {
+        return testNGLaunchService.findTests( projectName, packageName, className );
     }
 
     @Tool( name = "findTestClasses", description = "Finds test classes and separates plain JUnit tests from PDE harness tests, which must follow the *PDETest naming convention. Flags likely PDE runtime usage in incorrectly named tests. Each class carries the project-relative path of its source file.", type = "object",

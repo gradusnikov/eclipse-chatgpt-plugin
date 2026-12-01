@@ -150,14 +150,25 @@ public record TestRunResponse(
      * no location to open, and a run can skip hundreds at a time.
      *
      * @param reason what JUnit gave for skipping - a {@code @Disabled} value or a failed
-     *            assumption - or null when it gave none
+     *            assumption - or, for TestNG, TestNG's own reason, such as the dependency
+     *            that did not pass; null when there was none
+     * @param blockedBy for TestNG, the tests and configuration methods that kept this one
+     *            from running ({@code Class.method}), each with how it ended - a dependency
+     *            that failed or was skipped itself, a group with no test in the run, a
+     *            failed {@code @Before...} method. Empty for JUnit, and when TestNG skipped
+     *            the test for a reason of its own ({@code SkipException}, a retry)
      */
     public record SkippedTestResult(
         String className,
         String methodName,
-        String reason
+        String reason,
+        List<String> blockedBy
     )
     {
+        public SkippedTestResult
+        {
+            blockedBy = blockedBy == null ? List.of() : List.copyOf( blockedBy );
+        }
     }
 
     /**

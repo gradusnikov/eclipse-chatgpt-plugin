@@ -187,10 +187,10 @@ public class McpServerFactoryPDETest
     {
         McpServerFactory factory = new McpServerFactory( null, new OperationRegistry() );
         var saved = TestNGLaunchConfigurationResponse.success( "CalculatorTest", true, "Demo", "CLASS",
-                List.of( "com.example.CalculatorTest" ), List.of(), List.of(), List.of(), List.of(), List.of(),
-                List.of(), List.of() );
+                List.of( "com.example.CalculatorTest" ), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
+                List.of(), List.of(), List.of( "a warning" ) );
 
-        assertFalse( factory.createCallToolResult( saved ).isError() );
+        assertFalse( factory.createCallToolResult( saved ).isError(), "a warning is not a failure" );
     }
 
     @Test
