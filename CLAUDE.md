@@ -43,6 +43,7 @@ The servers:
 - **eclipse-context** — resource caching, file history, workspace context
 - **eclipse-git** — git operations (status, diff, commit, branch, stash)
 - **eclipse-pde** — PDE target platform management
+- **eclipse-tcpip-monitor** — WST TCP/IP Monitor: monitors, captured HTTP traffic, the monitor view
 - **duck-duck-search** — web search via DuckDuckGo
 - **webpage-reader** — fetch and read web pages
 - **memory** — thinking/memory tool for reasoning
