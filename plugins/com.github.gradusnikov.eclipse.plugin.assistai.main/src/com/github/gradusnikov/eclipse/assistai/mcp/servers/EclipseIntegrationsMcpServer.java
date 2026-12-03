@@ -537,7 +537,7 @@ public class EclipseIntegrationsMcpServer
                     + "If this call hands back an operationId, the build is still running: poll getOperationStatus for completion and its structured result, "
                     + "or use cancelOperation to request cancellation." )
     public WorkspaceBuildResponse buildWorkspace(
-            @ToolParam( name = "buildKind", description = "INCREMENTAL (default) or FULL; CLEAN is not supported", required = false )
+            @ToolParam( name = "buildKind", description = "INCREMENTAL (default) or FULL; to clean, use cleanProjects", required = false )
             final String buildKind,
             @ToolParam( name = "refreshBeforeBuild", description = "Refresh saved resources from disk before building: true (default) or false", required = false )
             final String refreshBeforeBuild,
@@ -545,6 +545,30 @@ public class EclipseIntegrationsMcpServer
             final String maxProblems )
     {
         return workspaceBuildService.buildWorkspace( buildKind, refreshBeforeBuild, maxProblems );
+    }
+
+    @Tool( name = "cleanProjects", longExecution = true, type = "object", outputType = WorkspaceBuildResponse.class,
+            description = "Cleans projects and builds them again, like Project > Clean with 'Build immediately': each named "
+                    + "project's builders discard their output and state (for Java, the output folder is emptied, which also "
+                    + "removes stale class files written there by anything else), then the named projects and the projects they "
+                    + "reference are built. Without projectNames it cleans and builds the whole workspace. Use it when the "
+                    + "classes a test or launch runs do not match the sources - for example after files changed outside Eclipse "
+                    + "or another build wrote into the output folder; an ordinary buildWorkspace is enough otherwise. "
+                    + "Refreshes saved resources first unless refreshBeforeBuild=false, and does not save dirty editors. "
+                    + "The result is buildWorkspace's, with buildKind CLEAN and scope naming the projects; problems covers "
+                    + "only the named projects. SUCCESS means no error markers remain; COMPLETED_WITH_ERRORS means the build "
+                    + "finished with errors; FAILED and CANCELLED are not success, and phase says whether it stopped in CLEAN "
+                    + "or BUILD. If this call hands back an operationId, it is still running: poll getOperationStatus, or "
+                    + "use cancelOperation." )
+    public WorkspaceBuildResponse cleanProjects(
+            @ToolParam( name = "projectNames", description = "Comma-separated exact names of open projects to clean (use listProjects to find them). Default: every project in the workspace", required = false )
+            final String projectNames,
+            @ToolParam( name = "refreshBeforeBuild", description = "Refresh saved resources from disk first: true (default) or false", required = false )
+            final String refreshBeforeBuild,
+            @ToolParam( name = "maxProblems", description = "Maximum problem details, 0 to 1000 (default: 100). Counts always include all problems", required = false )
+            final String maxProblems )
+    {
+        return workspaceBuildService.cleanProjects( projectNames, refreshBeforeBuild, maxProblems );
     }
 
     @Tool( name = "runMavenBuild", longExecution = true, type = "object", outputType = MavenBuildResponse.class,
