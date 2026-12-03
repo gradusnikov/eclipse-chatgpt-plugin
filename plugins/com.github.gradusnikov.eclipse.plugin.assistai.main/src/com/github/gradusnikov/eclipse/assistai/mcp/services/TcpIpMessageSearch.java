@@ -202,9 +202,10 @@ final class TcpIpMessageSearch
         {
             return 0;
         }
-        byte[] unzipped = TcpIpPayloads.gunzip( body );
+        int limit = criteria.maxBodyBytes();
+        byte[] unzipped = TcpIpPayloads.gunzip( body, limit == Integer.MAX_VALUE ? limit : limit + 1 );
         byte[] bytes = unzipped != null ? unzipped : body;
-        if ( bytes.length > criteria.maxBodyBytes() )
+        if ( bytes.length > limit )
         {
             return 1;
         }
@@ -230,6 +231,7 @@ final class TcpIpMessageSearch
         String[] lines = new String( header, StandardCharsets.ISO_8859_1 ).split( "\r?\n" );
         for ( int i = 1; i < lines.length; i++ )
         {
+            deadline.check();
             String line = lines[i];
             int colon = line.indexOf( ':' );
             if ( colon > 0

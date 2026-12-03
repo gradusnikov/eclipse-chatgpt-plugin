@@ -91,6 +91,19 @@ public class TcpIpMessageSearchTest
     }
 
     @Test
+    public void compressedBodies_useTheInflatedSizeLimit() throws IOException
+    {
+        Criteria criteria = new Criteria( null, null, Pattern.compile( "x" ), true, true, StandardCharsets.UTF_8, 5 );
+        Capture capture = new Capture( summary( 0 ), null, gzip( "xxxxx" ), null, gzip( "xxxxxx" ) );
+
+        Result result = match( capture, criteria );
+
+        assertTrue( result.matched() );
+        assertEquals( 1, result.skippedBodies() );
+        assertEquals( List.of( new Hit( Side.REQUEST, Part.BODY, "xxxxx" ) ), result.hits() );
+    }
+
+    @Test
     public void everyPatternMustMatch()
     {
         Capture capture = capture( REQUEST_HEADER, "user=jon", RESPONSE_HEADER, "<ok/>" );

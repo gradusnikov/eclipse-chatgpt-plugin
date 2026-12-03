@@ -217,6 +217,7 @@ public class TcpIpMonitorService
             TcpIpMessageSearch.Criteria criteria, TcpIpMessageSearch.Deadline deadline, int limit )
     {
         List<TcpIpMessageSearchResponse.Match> matches = new ArrayList<>();
+        int totalMatches = 0;
         int scanned = 0;
         int skipped = 0;
         boolean timedOut = false;
@@ -229,7 +230,11 @@ public class TcpIpMonitorService
                 skipped += result.skippedBodies();
                 if ( result.matched() )
                 {
-                    matches.add( new TcpIpMessageSearchResponse.Match( capture.summary(), result.hits() ) );
+                    totalMatches++;
+                    if ( matches.size() < limit )
+                    {
+                        matches.add( new TcpIpMessageSearchResponse.Match( capture.summary(), result.hits() ) );
+                    }
                 }
             }
             catch ( TcpIpMessageSearch.TimedOut e )
@@ -238,15 +243,13 @@ public class TcpIpMonitorService
                 break;
             }
         }
-        boolean truncated = matches.size() > limit;
         List<Diagnostic> diagnostics = timedOut
                 ? List.of( Diagnostic.retryable( DiagnosticCode.OPERATION_TIMED_OUT,
                         "The search ran out of time after searching " + scanned + " of " + candidates.size()
                                 + " messages; the matches are from those. Narrow it with 'monitor', a simpler "
                                 + "pattern, or a lower 'maxBodyBytes'." ) )
                 : List.of();
-        return new TcpIpMessageSearchResponse( scanned, matches.size(),
-                truncated ? List.copyOf( matches.subList( 0, limit ) ) : matches, truncated, skipped, diagnostics );
+        return new TcpIpMessageSearchResponse( scanned, totalMatches, matches, totalMatches > limit, skipped, diagnostics );
     }
 
     private static Pattern compile( String name, String regex, int flags )

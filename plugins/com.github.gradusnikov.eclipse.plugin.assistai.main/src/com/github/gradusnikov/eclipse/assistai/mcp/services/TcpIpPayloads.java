@@ -92,13 +92,19 @@ final class TcpIpPayloads
      */
     static byte[] gunzip( byte[] bytes )
     {
+        return gunzip( bytes, Integer.MAX_VALUE );
+    }
+
+    /** Inflates at most maxBytes so a search can stop once it knows the body is oversized. */
+    static byte[] gunzip( byte[] bytes, int maxBytes )
+    {
         if ( bytes.length < 2 || ( bytes[0] & 0xff ) != 0x1f || ( bytes[1] & 0xff ) != 0x8b )
         {
             return null;
         }
         try ( GZIPInputStream in = new GZIPInputStream( new ByteArrayInputStream( bytes ) ) )
         {
-            return in.readAllBytes();
+            return in.readNBytes( maxBytes );
         }
         catch ( IOException e )
         {
