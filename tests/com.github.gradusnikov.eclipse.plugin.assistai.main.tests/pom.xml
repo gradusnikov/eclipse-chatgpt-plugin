@@ -64,6 +64,18 @@
               <artifactId>org.eclipse.jdt.junit4.runtime</artifactId>
               <version>0.0.0</version>
             </dependency>
+            <!-- WST TCP/IP Monitor: optional in the main plug-in, so not in the test
+                 runtime unless named here; without it TcpIpMonitorMcpServerPDETest skips -->
+            <dependency>
+              <type>eclipse-plugin</type>
+              <artifactId>org.eclipse.wst.internet.monitor.core</artifactId>
+              <version>0.0.0</version>
+            </dependency>
+            <dependency>
+              <type>eclipse-plugin</type>
+              <artifactId>org.eclipse.wst.internet.monitor.ui</artifactId>
+              <version>0.0.0</version>
+            </dependency>
           </dependencies>
         </configuration>
       </plugin>

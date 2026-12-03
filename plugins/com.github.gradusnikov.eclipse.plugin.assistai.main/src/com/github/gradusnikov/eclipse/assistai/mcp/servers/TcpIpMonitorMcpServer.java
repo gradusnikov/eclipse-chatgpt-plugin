@@ -236,8 +236,7 @@ public class TcpIpMonitorMcpServer
 
     @Tool( name = "clearMessages",
            description = "Deletes every captured message, as the view's Clear button does. Message indexes restart at 0.",
-           type = "object", outputType = TcpIpMonitorViewResponse.class,
-           confirm = "Clear all captured TCP/IP monitor messages?" )
+           type = "object", outputType = TcpIpMonitorViewResponse.class )
     public TcpIpMonitorViewResponse clearMessages()
     {
         return service.clearMessages();

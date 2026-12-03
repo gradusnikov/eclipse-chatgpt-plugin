@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.zip.GZIPOutputStream;
 
@@ -105,14 +106,70 @@ public class TcpIpPayloadsTest
     @Test
     public void gunzip_ignoresBytesWithoutTheGzipMagicNumber()
     {
-        assertNull( TcpIpPayloads.gunzip( "plain".getBytes( StandardCharsets.UTF_8 ) ) );
-        assertNull( TcpIpPayloads.gunzip( new byte[0] ) );
+        assertNull( TcpIpPayloads.gunzipHead( "plain".getBytes( StandardCharsets.UTF_8 ), 100 ) );
+        assertNull( TcpIpPayloads.gunzipHead( new byte[0], 100 ) );
+        assertNull( TcpIpPayloads.gunzip( "plain".getBytes( StandardCharsets.UTF_8 ), 100 ) );
     }
 
     @Test
     public void gunzip_returnsNullForACorruptStream()
     {
-        assertNull( TcpIpPayloads.gunzip( new byte[] { 0x1f, (byte) 0x8b, 0, 0 } ) );
+        assertNull( TcpIpPayloads.gunzipHead( new byte[] { 0x1f, (byte) 0x8b, 0, 0 }, 100 ) );
+    }
+
+    /**
+     * A small gzip body can unzip to far more than fits in memory; only what maxChars
+     * needs is kept, and the full size is still reported.
+     */
+    @Test
+    public void decode_unzipsOnlyWhatMaxCharsNeedsButCountsTheWholeBody() throws IOException
+    {
+        byte[] plain = new byte[50_000_000];
+        Arrays.fill( plain, (byte) 'a' );
+        byte[] zipped = gzip( plain );
+
+        Payload payload = TcpIpPayloads.decode( null, zipped, "UTF-8", 10 );
+
+        assertTrue( zipped.length < 1_000_000 );
+        assertEquals( "aaaaaaaaaa", payload.content() );
+        assertTrue( payload.decompressed() );
+        assertTrue( payload.truncated() );
+        assertEquals( plain.length, payload.contentBytes() );
+
+        TcpIpPayloads.Unzipped head = TcpIpPayloads.gunzipHead( zipped, TcpIpPayloads.decodeWindow( 10 ) );
+        assertEquals( TcpIpPayloads.decodeWindow( 10 ), head.head().length );
+    }
+
+    @Test
+    public void decode_fillsMaxCharsWithMultiByteCharacters()
+    {
+        byte[] euros = "€".repeat( 100 ).getBytes( StandardCharsets.UTF_8 );
+
+        Payload payload = TcpIpPayloads.decode( null, euros, "UTF-8", 7 );
+
+        assertEquals( "€".repeat( 7 ), payload.content() );
+        assertTrue( payload.truncated() );
+        assertEquals( euros.length, payload.contentBytes() );
+    }
+
+    @Test
+    public void decode_base64IsCutAtMaxCharsLikeText()
+    {
+        byte[] bytes = new byte[1000];
+
+        Payload payload = TcpIpPayloads.decode( null, bytes, "base64", 8 );
+
+        assertEquals( Base64.getEncoder().encodeToString( bytes ).substring( 0, 8 ), payload.content() );
+        assertTrue( payload.truncated() );
+    }
+
+    @Test
+    public void decode_exactlyMaxCharsIsNotTruncated()
+    {
+        Payload payload = TcpIpPayloads.decode( null, "abcd".getBytes( StandardCharsets.UTF_8 ), "UTF-8", 4 );
+
+        assertEquals( "abcd", payload.content() );
+        assertFalse( payload.truncated() );
     }
 
     private static byte[] gzip( byte[] bytes ) throws IOException

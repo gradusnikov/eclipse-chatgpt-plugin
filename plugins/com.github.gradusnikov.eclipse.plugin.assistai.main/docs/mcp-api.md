@@ -1564,11 +1564,9 @@ Sets a line breakpoint at the given location, or removes the one already there. 
 
 ## eclipse-tcpip-monitor
 
-### `clearMessages` *(confirm)*
+### `clearMessages`
 
 Deletes every captured message, as the view's Clear button does. Message indexes restart at 0.
-
-**Confirmation** "Clear all captured TCP/IP monitor messages?"
 
 **Returns** [`TcpIpMonitorViewResponse`](#tcpipmonitorviewresponse)
 

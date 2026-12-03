@@ -3,6 +3,7 @@ package com.github.gradusnikov.eclipse.assistai.mcp.services;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -588,7 +589,7 @@ final class TcpIpMonitorBridge
 
     private static TcpIpViewerListResponse.Viewer toViewer( IConfigurationElement element )
     {
-        String type = Objects.toString( element.getAttribute( "type" ), "" ).toLowerCase();
+        String type = Objects.toString( element.getAttribute( "type" ), "" ).toLowerCase( Locale.ROOT );
         String encodings = element.getAttribute( "encodings" );
         return new TcpIpViewerListResponse.Viewer(
                 element.getAttribute( "id" ),
