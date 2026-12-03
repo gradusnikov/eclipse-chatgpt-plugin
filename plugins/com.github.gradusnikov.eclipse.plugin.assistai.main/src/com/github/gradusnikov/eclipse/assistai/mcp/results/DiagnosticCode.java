@@ -179,6 +179,20 @@ public enum DiagnosticCode
     /** Coverage was requested but no coverage tooling (EclEmma/JaCoCo) is installed. */
     COVERAGE_UNAVAILABLE,
 
+    // --- TCP/IP monitor ---
+
+    /**
+     * The WST TCP/IP Monitor plug-ins ({@code org.eclipse.wst.internet.monitor.core} and
+     * {@code .ui}) are not installed, so there are no monitors to manage at all.
+     */
+    TCPIP_MONITOR_UNAVAILABLE,
+
+    /**
+     * A monitor exists but could not listen on its local port - most often because
+     * another process holds it. Free the port, or change it, and start again.
+     */
+    MONITOR_START_FAILED,
+
     // --- everything else ---
 
     // --- validation ---

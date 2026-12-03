@@ -52,6 +52,7 @@ a `status` a caller can branch on, and `diagnostics` carrying a coded
 | [eclipse-ide](#eclipse-ide) | 42 |
 | [eclipse-pde](#eclipse-pde) | 6 |
 | [eclipse-runner](#eclipse-runner) | 18 |
+| [eclipse-tcpip-monitor](#eclipse-tcpip-monitor) | 14 |
 | [memory](#memory) | 6 |
 | [time](#time) | 2 |
 | [webpage-reader](#webpage-reader) | 1 |
@@ -1561,6 +1562,171 @@ Sets a line breakpoint at the given location, or removes the one already there. 
 
 **Returns** [`BreakpointResponse`](#breakpointresponse)
 
+## eclipse-tcpip-monitor
+
+### `clearMessages` *(confirm)*
+
+Deletes every captured message, as the view's Clear button does. Message indexes restart at 0.
+
+**Confirmation** "Clear all captured TCP/IP monitor messages?"
+
+**Returns** [`TcpIpMonitorViewResponse`](#tcpipmonitorviewresponse)
+
+### `createMonitor`
+
+Creates a TCP/IP monitor that listens on localPort and forwards to remoteHost:remotePort, recording each request and response. Point a client at http://localhost:<localPort> to capture its traffic. Starts it unless start=false. outcome FAILED with a monitor means it was created but could not start - usually the local port is in use.
+
+| Parameter | Type | | Description |
+|---|---|---|---|
+| `localPort` | integer | \* | The port to listen on |
+| `remoteHost` | string | \* | The host to forward to |
+| `remotePort` | integer | \* | The port to forward to |
+| `protocol` | string |  | A protocol from listMonitors, such as HTTP or TCP/IP. Default: HTTP |
+| `timeoutMs` | integer |  | Connection timeout in milliseconds; 0 for none. Default: the monitor default |
+| `autoStart` | boolean |  | Whether the monitor starts with Eclipse. Default: false |
+| `start` | boolean |  | Whether to start listening now. Default: true |
+
+**Returns** [`TcpIpMonitorResponse`](#tcpipmonitorresponse)
+
+### `deleteMonitor` *(confirm)*
+
+Stops and deletes a TCP/IP monitor. Messages it already captured stay in the list.
+
+**Confirmation** "Delete the TCP/IP monitor {monitor}?"
+
+| Parameter | Type | | Description |
+|---|---|---|---|
+| `monitor` | string | \* | The monitor's handle from listMonitors: its local port, or localPort:remoteHost:remotePort when monitors share the port |
+
+**Returns** [`TcpIpMonitorResponse`](#tcpipmonitorresponse)
+
+### `getMessage`
+
+Reads one captured message: the request, the response, or both, with HTTP headers and the body decoded with the given encoding. A gzip-compressed body is unzipped first. Use encoding 'base64' for images and other binary bodies.
+
+| Parameter | Type | | Description |
+|---|---|---|---|
+| `messageIndex` | integer | \* | The messageIndex from listMessages |
+| `part` | string |  | 'request', 'response' or 'both'. Default: both |
+| `includeHeaders` | boolean |  | Whether to include HTTP headers. Default: true |
+| `encoding` | string |  | Charset to decode bodies with, such as UTF-8 or ISO-8859-1, or 'base64'. Default: UTF-8 |
+| `maxChars` | integer |  | Most characters of each body to return. Default: 20000 |
+
+**Returns** [`TcpIpMessageResponse`](#tcpipmessageresponse)
+
+### `listMessages`
+
+Lists captured request/response pairs without their content: messageIndex, monitor, time, response time, name (the HTTP request line), and sizes. Newest first by default. Use getMessage with a messageIndex to read one. Messages are recorded only while the TCP/IP Monitor UI plug-in is active; this call activates it.
+
+| Parameter | Type | | Description |
+|---|---|---|---|
+| `monitor` | string |  | Only messages of this monitor (its handle from listMonitors). Default: all |
+| `sortBy` | string |  | 'time' (capture order) or 'responseTime'. Default: time |
+| `descending` | boolean |  | Newest or slowest first. Default: true |
+| `limit` | integer |  | Most messages to return. Default: 50 |
+
+**Returns** [`TcpIpMessageListResponse`](#tcpipmessagelistresponse)
+
+### `listMonitors`
+
+Lists every TCP/IP monitor with its local port, remote host and port, protocol, timeout, auto-start and running status; the protocols a monitor can use; and the state of the TCP/IP Monitor view (open, pinned, sorted by response time, captured message count).
+
+**Returns** [`TcpIpMonitorListResponse`](#tcpipmonitorlistresponse)
+
+### `listViewers`
+
+Lists the content viewers the TCP/IP Monitor view can show a request or response with (byte, XML, image, web browser and any contributed ones), with the ids showMessage takes.
+
+**Returns** [`TcpIpViewerListResponse`](#tcpipviewerlistresponse)
+
+### `searchMessages`
+
+Finds captured messages whose headers or body match Java regular expressions (find, not full match). Every pattern given must match: headerName and headerValue together must match the same header line; body matches the decoded body (gzip unzipped first). Each match comes with snippets showing where it hit. Headers exist only for HTTP monitors. Bodies over maxBodyBytes are skipped and counted. Stops after 20 s with OPERATION_TIMED_OUT and the matches found so far.
+
+| Parameter | Type | | Description |
+|---|---|---|---|
+| `headerName` | string |  | Regex for a header name, e.g. '^Content-Type$' |
+| `headerValue` | string |  | Regex for a header value, e.g. 'JSESSIONID=[0-9A-F]+' |
+| `body` | string |  | Regex for the body |
+| `part` | string |  | 'request', 'response' or 'both'. Default: both |
+| `caseInsensitive` | boolean |  | Default: true |
+| `encoding` | string |  | Charset to decode bodies with. Default: UTF-8 |
+| `maxBodyBytes` | integer |  | Skip bodies larger than this, after unzip. Default: 1048576 |
+| `monitor` | string |  | Only messages of this monitor (its handle from listMonitors). Default: all |
+| `sortBy` | string |  | 'time' (capture order) or 'responseTime'. Default: time |
+| `descending` | boolean |  | Newest or slowest first. Default: true |
+| `limit` | integer |  | Most matches to return. Default: 50 |
+
+**Returns** [`TcpIpMessageSearchResponse`](#tcpipmessagesearchresponse)
+
+### `setPinned`
+
+Pins or unpins the TCP/IP Monitor view. A pinned view keeps the selected message instead of jumping to each new one as it arrives. This pins the view, not individual messages.
+
+| Parameter | Type | | Description |
+|---|---|---|---|
+| `pinned` | boolean | \* | true to pin the view |
+
+**Returns** [`TcpIpMonitorViewResponse`](#tcpipmonitorviewresponse)
+
+### `setSortByResponseTime`
+
+Turns the TCP/IP Monitor view's 'sort by response time' on or off, opening the view if it is closed.
+
+| Parameter | Type | | Description |
+|---|---|---|---|
+| `enabled` | boolean | \* | true to sort by response time |
+
+**Returns** [`TcpIpMonitorViewResponse`](#tcpipmonitorviewresponse)
+
+### `showMessage`
+
+Opens the TCP/IP Monitor view on a message, optionally setting its request and response viewers. A pinned view does not change its selection: then selected is false, and the viewers are stored on the message and apply when the user selects it.
+
+| Parameter | Type | | Description |
+|---|---|---|---|
+| `messageIndex` | integer | \* | The messageIndex from listMessages |
+| `requestViewer` | string |  | A request viewer id from listViewers. Default: unchanged |
+| `responseViewer` | string |  | A response viewer id from listViewers. Default: unchanged |
+
+**Returns** [`TcpIpMonitorViewResponse`](#tcpipmonitorviewresponse)
+
+### `startMonitor`
+
+Starts a TCP/IP monitor listening on its local port. outcome ALREADY_RUNNING is not an error.
+
+| Parameter | Type | | Description |
+|---|---|---|---|
+| `monitor` | string | \* | The monitor's handle from listMonitors: its local port, or localPort:remoteHost:remotePort when monitors share the port |
+
+**Returns** [`TcpIpMonitorResponse`](#tcpipmonitorresponse)
+
+### `stopMonitor`
+
+Stops a TCP/IP monitor listening. outcome ALREADY_STOPPED is not an error.
+
+| Parameter | Type | | Description |
+|---|---|---|---|
+| `monitor` | string | \* | The monitor's handle from listMonitors: its local port, or localPort:remoteHost:remotePort when monitors share the port |
+
+**Returns** [`TcpIpMonitorResponse`](#tcpipmonitorresponse)
+
+### `updateMonitor`
+
+Changes a TCP/IP monitor's settings. Only the arguments given change. A running monitor is stopped, saved and started again.
+
+| Parameter | Type | | Description |
+|---|---|---|---|
+| `monitor` | string | \* | The monitor's handle from listMonitors: its local port, or localPort:remoteHost:remotePort when monitors share the port |
+| `localPort` | integer |  | New port to listen on |
+| `remoteHost` | string |  | New host to forward to |
+| `remotePort` | integer |  | New port to forward to |
+| `protocol` | string |  | New protocol from listMonitors |
+| `timeoutMs` | integer |  | New connection timeout in milliseconds; 0 for none |
+| `autoStart` | boolean |  | Whether the monitor starts with Eclipse |
+
+**Returns** [`TcpIpMonitorResponse`](#tcpipmonitorresponse)
+
 ## memory
 
 ### `completion_meta`
@@ -2602,6 +2768,70 @@ Reads the content of the given web page and returns it as markdown, together wit
 | `diagnostics` | [`Diagnostic`](#diagnostic)[] |
 | `summaryText` | `String` |
 
+### `TcpIpMonitorViewResponse`
+
+| Field | Type |
+|---|---|
+| `view` | [`TcpIpMonitorViewState`](#tcpipmonitorviewstate) |
+| `messageIndex` | `Integer` |
+| `requestViewer` | `String` |
+| `responseViewer` | `String` |
+| `selected` | `boolean` |
+| `diagnostics` | [`Diagnostic`](#diagnostic)[] |
+
+### `TcpIpMonitorResponse`
+
+| Field | Type |
+|---|---|
+| `outcome` | [`TcpIpMonitorResponseOutcome`](#tcpipmonitorresponseoutcome) |
+| `monitor` | [`TcpIpMonitorInfo`](#tcpipmonitorinfo) |
+| `diagnostics` | [`Diagnostic`](#diagnostic)[] |
+
+### `TcpIpMessageResponse`
+
+| Field | Type |
+|---|---|
+| `message` | [`TcpIpMessageSummary`](#tcpipmessagesummary) |
+| `request` | [`TcpIpMessageResponsePayload`](#tcpipmessageresponsepayload) |
+| `response` | [`TcpIpMessageResponsePayload`](#tcpipmessageresponsepayload) |
+| `diagnostics` | [`Diagnostic`](#diagnostic)[] |
+
+### `TcpIpMessageListResponse`
+
+| Field | Type |
+|---|---|
+| `totalMessages` | `int` |
+| `messages` | [`TcpIpMessageSummary`](#tcpipmessagesummary)[] |
+| `truncated` | `boolean` |
+| `diagnostics` | [`Diagnostic`](#diagnostic)[] |
+
+### `TcpIpMonitorListResponse`
+
+| Field | Type |
+|---|---|
+| `monitors` | [`TcpIpMonitorInfo`](#tcpipmonitorinfo)[] |
+| `protocols` | `String`[] |
+| `view` | [`TcpIpMonitorViewState`](#tcpipmonitorviewstate) |
+| `diagnostics` | [`Diagnostic`](#diagnostic)[] |
+
+### `TcpIpViewerListResponse`
+
+| Field | Type |
+|---|---|
+| `viewers` | [`TcpIpViewerListResponseViewer`](#tcpipviewerlistresponseviewer)[] |
+| `diagnostics` | [`Diagnostic`](#diagnostic)[] |
+
+### `TcpIpMessageSearchResponse`
+
+| Field | Type |
+|---|---|
+| `scannedMessages` | `int` |
+| `totalMatches` | `int` |
+| `matches` | [`TcpIpMessageSearchResponseMatch`](#tcpipmessagesearchresponsematch)[] |
+| `truncated` | `boolean` |
+| `skippedBodies` | `int` |
+| `diagnostics` | [`Diagnostic`](#diagnostic)[] |
+
 ### `WebPageResponse`
 
 | Field | Type |
@@ -3380,6 +3610,77 @@ Reads the content of the given web page and returns it as markdown, together wit
 | `mainType` | `String` |
 | `mode` | `String` |
 
+### `TcpIpMonitorViewState`
+
+| Field | Type |
+|---|---|
+| `viewOpen` | `boolean` |
+| `pinned` | `boolean` |
+| `sortedByResponseTime` | `Boolean` |
+| `messageCount` | `int` |
+
+### `TcpIpMonitorResponseOutcome`
+
+`CREATED` \| `UPDATED` \| `DELETED` \| `STARTED` \| `STOPPED` \| `ALREADY_RUNNING` \| `ALREADY_STOPPED` \| `FAILED`
+
+### `TcpIpMonitorInfo`
+
+| Field | Type |
+|---|---|
+| `id` | `String` |
+| `handle` | `String` |
+| `localPort` | `int` |
+| `remoteHost` | `String` |
+| `remotePort` | `int` |
+| `protocol` | `String` |
+| `timeoutMs` | `int` |
+| `autoStart` | `boolean` |
+| `running` | `boolean` |
+
+### `TcpIpMessageSummary`
+
+| Field | Type |
+|---|---|
+| `messageIndex` | `int` |
+| `monitorId` | `String` |
+| `time` | `String` |
+| `responseTimeMs` | `long` |
+| `protocol` | `String` |
+| `name` | `String` |
+| `localPort` | `int` |
+| `remoteHost` | `String` |
+| `remotePort` | `int` |
+| `requestBytes` | `int` |
+| `responseBytes` | `int` |
+
+### `TcpIpMessageResponsePayload`
+
+| Field | Type |
+|---|---|
+| `header` | `String` |
+| `content` | `String` |
+| `encoding` | `String` |
+| `decompressed` | `boolean` |
+| `contentBytes` | `int` |
+| `truncated` | `boolean` |
+
+### `TcpIpViewerListResponseViewer`
+
+| Field | Type |
+|---|---|
+| `id` | `String` |
+| `label` | `String` |
+| `request` | `boolean` |
+| `response` | `boolean` |
+| `encodings` | `String`[] |
+
+### `TcpIpMessageSearchResponseMatch`
+
+| Field | Type |
+|---|---|
+| `message` | [`TcpIpMessageSummary`](#tcpipmessagesummary) |
+| `hits` | [`TcpIpMessageSearchResponseHit`](#tcpipmessagesearchresponsehit)[] |
+
 ### `EditResultChangeKind`
 
 `MODIFIED` \| `CREATED` \| `DELETED` \| `MOVED`
@@ -3393,7 +3694,7 @@ Reads the content of the given web page and returns it as markdown, together wit
 
 ### `DiagnosticCode`
 
-`RESOURCE_NOT_FOUND` \| `RESOURCE_NOT_ACCESSIBLE` \| `RESOURCE_ALREADY_EXISTS` \| `READ_ONLY_RESOURCE` \| `INVALID_RANGE` \| `VERSION_CONFLICT` \| `RESOURCE_VERSION_EXPIRED` \| `RESOURCE_OUT_OF_SYNC` \| `HISTORY_UNAVAILABLE` \| `TEXT_NOT_FOUND` \| `AMBIGUOUS_MATCH` \| `OVERLAPPING_EDITS` \| `INVALID_JAVA_EDIT` \| `REFACTORING_PRECONDITION_FAILED` \| `EDITOR_REVEAL_FAILED` \| `FORMATTER_FAILED` \| `PATCH_APPLY_FAILED` \| `MERGE_CONFLICT` \| `CHECKOUT_CONFLICT` \| `BRANCH_NOT_MERGED` \| `REVISION_NOT_FOUND` \| `WRONG_REPOSITORY_STATE` \| `UNCOMMITTED_CHANGES` \| `PUSH_REJECTED` \| `REMOTE_OPERATION_FAILED` \| `PROJECT_NOT_FOUND` \| `TEST_CLASS_NOT_FOUND` \| `TEST_PACKAGE_NOT_FOUND` \| `PDE_LAUNCH_TYPE_MISSING` \| `MAVEN_LAUNCH_TYPE_MISSING` \| `TESTNG_LAUNCH_TYPE_MISSING` \| `LAUNCH_CONFIGURATION_NOT_FOUND` \| `WORKSPACE_LOCKED` \| `OPERATION_TIMED_OUT` \| `DEPENDENCY_RESOLUTION_FAILED` \| `LAUNCH_FAILED` \| `TEST_RESULTS_NOT_REPORTED` \| `COVERAGE_UNAVAILABLE` \| `VALIDATION_ERROR` \| `INTERNAL_ERROR`
+`RESOURCE_NOT_FOUND` \| `RESOURCE_NOT_ACCESSIBLE` \| `RESOURCE_ALREADY_EXISTS` \| `READ_ONLY_RESOURCE` \| `INVALID_RANGE` \| `VERSION_CONFLICT` \| `RESOURCE_VERSION_EXPIRED` \| `RESOURCE_OUT_OF_SYNC` \| `HISTORY_UNAVAILABLE` \| `TEXT_NOT_FOUND` \| `AMBIGUOUS_MATCH` \| `OVERLAPPING_EDITS` \| `INVALID_JAVA_EDIT` \| `REFACTORING_PRECONDITION_FAILED` \| `EDITOR_REVEAL_FAILED` \| `FORMATTER_FAILED` \| `PATCH_APPLY_FAILED` \| `MERGE_CONFLICT` \| `CHECKOUT_CONFLICT` \| `BRANCH_NOT_MERGED` \| `REVISION_NOT_FOUND` \| `WRONG_REPOSITORY_STATE` \| `UNCOMMITTED_CHANGES` \| `PUSH_REJECTED` \| `REMOTE_OPERATION_FAILED` \| `PROJECT_NOT_FOUND` \| `TEST_CLASS_NOT_FOUND` \| `TEST_PACKAGE_NOT_FOUND` \| `PDE_LAUNCH_TYPE_MISSING` \| `MAVEN_LAUNCH_TYPE_MISSING` \| `TESTNG_LAUNCH_TYPE_MISSING` \| `LAUNCH_CONFIGURATION_NOT_FOUND` \| `WORKSPACE_LOCKED` \| `OPERATION_TIMED_OUT` \| `DEPENDENCY_RESOLUTION_FAILED` \| `LAUNCH_FAILED` \| `TEST_RESULTS_NOT_REPORTED` \| `COVERAGE_UNAVAILABLE` \| `TCPIP_MONITOR_UNAVAILABLE` \| `MONITOR_START_FAILED` \| `VALIDATION_ERROR` \| `INTERNAL_ERROR`
 
 ### `ResourceDescriptorResourceType`
 
@@ -3464,6 +3765,22 @@ Reads the content of the given web page and returns it as markdown, together wit
 | `terminated` | `boolean` |
 | `pid` | `Long` |
 
+### `TcpIpMessageSearchResponseHit`
+
+| Field | Type |
+|---|---|
+| `side` | [`TcpIpMessageSearchResponseSide`](#tcpipmessagesearchresponseside) |
+| `part` | [`TcpIpMessageSearchResponsePart`](#tcpipmessagesearchresponsepart) |
+| `snippet` | `String` |
+
 ### `CompilationProblemsResponseSeverity`
 
 `ERROR` \| `WARNING` \| `INFO` \| `UNKNOWN`
+
+### `TcpIpMessageSearchResponseSide`
+
+`REQUEST` \| `RESPONSE`
+
+### `TcpIpMessageSearchResponsePart`
+
+`HEADER` \| `BODY`

@@ -22,6 +22,10 @@
 			<unit id="org.apache.commons.lang3" version="0.0.0" />
 			<unit id="org.apache.commons.text" version="0.0.0" />
 			<unit id="org.apache.commons.commons-io" version="0.0.0" />
+			<!-- WST TCP/IP Monitor: optional at runtime, needed to compile
+			the eclipse-tcpip-monitor MCP server -->
+			<unit id="org.eclipse.wst.internet.monitor.core" version="0.0.0" />
+			<unit id="org.eclipse.wst.internet.monitor.ui" version="0.0.0" />
 			<repository
 				location="https://download.eclipse.org/releases/2026-03/" />
 		</location>

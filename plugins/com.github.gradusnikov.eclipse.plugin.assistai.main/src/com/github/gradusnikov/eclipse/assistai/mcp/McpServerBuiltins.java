@@ -18,6 +18,7 @@ import com.github.gradusnikov.eclipse.assistai.mcp.servers.EclipseIntegrationsMc
 import com.github.gradusnikov.eclipse.assistai.mcp.servers.EclipseRunnerMcpServer;
 import com.github.gradusnikov.eclipse.assistai.mcp.servers.MemoryMcpServer;
 import com.github.gradusnikov.eclipse.assistai.mcp.servers.ReadWebPageMcpServer;
+import com.github.gradusnikov.eclipse.assistai.mcp.servers.TcpIpMonitorMcpServer;
 import com.github.gradusnikov.eclipse.assistai.mcp.servers.TimeMcpServer;
 
 import jakarta.inject.Singleton;
@@ -37,7 +38,8 @@ class McpServerBuiltins
             EclipseRunnerMcpServer.class,
             EclipseContextMcpServer.class,
             EclipseGitMcpServer.class,
-            PDEMcpServer.class
+            PDEMcpServer.class,
+            TcpIpMonitorMcpServer.class
     };
     
     public List<McpServerDescriptor> listBuiltInImplementations()
