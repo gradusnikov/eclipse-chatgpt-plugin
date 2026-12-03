@@ -49,7 +49,7 @@ a `status` a caller can branch on, and `diagnostics` carrying a coded
 | [eclipse-coder](#eclipse-coder) | 23 |
 | [eclipse-context](#eclipse-context) | 7 |
 | [eclipse-git](#eclipse-git) | 30 |
-| [eclipse-ide](#eclipse-ide) | 42 |
+| [eclipse-ide](#eclipse-ide) | 43 |
 | [eclipse-pde](#eclipse-pde) | 6 |
 | [eclipse-runner](#eclipse-runner) | 18 |
 | [eclipse-tcpip-monitor](#eclipse-tcpip-monitor) | 14 |
@@ -821,8 +821,20 @@ Runs Eclipse's configured workspace builders in dependency order, like Project >
 
 | Parameter | Type | | Description |
 |---|---|---|---|
-| `buildKind` | string |  | INCREMENTAL (default) or FULL; CLEAN is not supported |
+| `buildKind` | string |  | INCREMENTAL (default) or FULL; to clean, use cleanProjects |
 | `refreshBeforeBuild` | string |  | Refresh saved resources from disk before building: true (default) or false |
+| `maxProblems` | string |  | Maximum problem details, 0 to 1000 (default: 100). Counts always include all problems |
+
+**Returns** [`WorkspaceBuildResponse`](#workspacebuildresponse)
+
+### `cleanProjects` *(long)*
+
+Cleans projects and builds them again, like Project > Clean with 'Build immediately': each named project's builders discard their output and state (for Java, the output folder is emptied, which also removes stale class files written there by anything else), then the named projects and the projects they reference are built. Without projectNames it cleans and builds the whole workspace. Use it when the classes a test or launch runs do not match the sources - for example after files changed outside Eclipse or another build wrote into the output folder; an ordinary buildWorkspace is enough otherwise. Refreshes saved resources first unless refreshBeforeBuild=false, and does not save dirty editors. The result is buildWorkspace's, with buildKind CLEAN and scope naming the projects; problems covers only the named projects. SUCCESS means no error markers remain; COMPLETED_WITH_ERRORS means the build finished with errors; FAILED and CANCELLED are not success, and phase says whether it stopped in CLEAN or BUILD. If this call hands back an operationId, it is still running: poll getOperationStatus, or use cancelOperation.
+
+| Parameter | Type | | Description |
+|---|---|---|---|
+| `projectNames` | string |  | Comma-separated exact names of open projects to clean (use listProjects to find them). Default: every project in the workspace |
+| `refreshBeforeBuild` | string |  | Refresh saved resources from disk first: true (default) or false |
 | `maxProblems` | string |  | Maximum problem details, 0 to 1000 (default: 100). Counts always include all problems |
 
 **Returns** [`WorkspaceBuildResponse`](#workspacebuildresponse)
@@ -3105,11 +3117,11 @@ Reads the content of the given web page and returns it as markdown, together wit
 
 ### `WorkspaceBuildResponseBuildKind`
 
-`INCREMENTAL` \| `FULL`
+`INCREMENTAL` \| `FULL` \| `CLEAN`
 
 ### `WorkspaceBuildResponsePhase`
 
-`VALIDATION` \| `WAITING` \| `REFRESH` \| `BUILD` \| `DIAGNOSTICS` \| `COMPLETED`
+`VALIDATION` \| `WAITING` \| `REFRESH` \| `CLEAN` \| `BUILD` \| `DIAGNOSTICS` \| `COMPLETED`
 
 ### `QuickFixResponseStatus`
 

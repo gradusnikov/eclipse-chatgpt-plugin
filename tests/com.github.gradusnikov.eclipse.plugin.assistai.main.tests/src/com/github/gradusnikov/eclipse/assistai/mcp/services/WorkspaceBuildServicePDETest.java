@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -288,10 +289,116 @@ public class WorkspaceBuildServicePDETest
                 "buildCompleted", "phase", "durationMillis", "problems", "diagnostics" ) ) );
         assertEquals( List.of( "SUCCESS", "COMPLETED_WITH_ERRORS", "FAILED", "CANCELLED" ),
                 SchemaTypes.enumOf( properties.get( "status" ) ) );
-        assertEquals( List.of( "INCREMENTAL", "FULL" ), SchemaTypes.enumOf( properties.get( "buildKind" ) ) );
+        assertEquals( List.of( "INCREMENTAL", "FULL", "CLEAN" ), SchemaTypes.enumOf( properties.get( "buildKind" ) ) );
         assertTrue( SchemaTypes.propertiesOf( properties.get( "problems" ) ).keySet()
                 .containsAll( List.of( "errorCount", "warningCount", "files", "truncated" ) ) );
         assertEquals( "WORKSPACE", response.scope() );
+        final Tool clean = EclipseIntegrationsMcpServer.class
+                .getMethod( "cleanProjects", String.class, String.class, String.class ).getAnnotation( Tool.class );
+        assertTrue( clean.longExecution() );
+        assertEquals( WorkspaceBuildResponse.class, clean.outputType() );
+    }
+
+    @Test
+    public void cleanProjectsCleansOnlyTheNamedProjectAndBuildsItAgain() throws Exception
+    {
+        final IProject named = controlledProject( "record" );
+        final IProject other = controlledProject( "record" );
+        assertEquals( Status.SUCCESS, build().status() );
+        ControlledBuilder.calls.clear();
+        final WorkspaceBuildResponse result = service.cleanProjects( named.getName(), null, null );
+        assertEquals( Status.SUCCESS, result.status(), result.toString() );
+        assertEquals( BuildKind.CLEAN, result.buildKind() );
+        assertEquals( named.getName(), result.scope() );
+        assertEquals( Phase.COMPLETED, result.phase() );
+        assertTrue( result.buildCompleted() );
+        assertEquals( "Scope: Projects " + named.getName(), result.problems().scope() );
+        final List<String> calls = List.copyOf( ControlledBuilder.calls );
+        assertEquals( 2, calls.size(), calls.toString() );
+        assertEquals( named.getName() + ":clean", calls.get( 0 ), calls.toString() );
+        assertTrue( calls.get( 1 ).startsWith( named.getName() + ":build:" ), calls.toString() );
+        assertFalse( calls.stream().anyMatch( call -> call.startsWith( other.getName() ) ), "Only the named project is cleaned or built" );
+    }
+
+    @Test
+    public void cleanProjectsBuildsButDoesNotCleanReferencedProjects() throws Exception
+    {
+        final IProject dependency = controlledProject( "record" );
+        final IProject consumer = controlledProject( "record" );
+        final IProjectDescription description = consumer.getDescription();
+        description.setReferencedProjects( new IProject[] { dependency } );
+        consumer.setDescription( description, monitor );
+        final WorkspaceBuildResponse result = service.cleanProjects( consumer.getName(), null, null );
+        assertEquals( Status.SUCCESS, result.status(), result.toString() );
+        final List<String> calls = List.copyOf( ControlledBuilder.calls );
+        assertFalse( calls.contains( dependency.getName() + ":clean" ), calls.toString() );
+        final int dependencyBuilt = indexOfBuild( calls, dependency );
+        final int consumerBuilt = indexOfBuild( calls, consumer );
+        assertTrue( dependencyBuilt >= 0 && consumerBuilt > dependencyBuilt, "The reference is built first: " + calls );
+        assertTrue( calls.indexOf( consumer.getName() + ":clean" ) < consumerBuilt, calls.toString() );
+    }
+
+    @Test
+    public void cleanProjectsWithoutNamesCleansTheWholeWorkspace() throws Exception
+    {
+        final IProject first = controlledProject( "record" );
+        final IProject second = controlledProject( "record" );
+        final WorkspaceBuildResponse result = service.cleanProjects( null, null, "0" );
+        assertEquals( Status.SUCCESS, result.status(), result.toString() );
+        assertEquals( "WORKSPACE", result.scope() );
+        assertEquals( "Scope: All Projects", result.problems().scope() );
+        final List<String> calls = List.copyOf( ControlledBuilder.calls );
+        for ( final IProject project : List.of( first, second ) )
+        {
+            final int cleaned = calls.indexOf( project.getName() + ":clean" );
+            assertTrue( cleaned >= 0 && indexOfBuild( calls, project ) > cleaned, calls.toString() );
+        }
+    }
+
+    @Test
+    public void cleanProjectsRemovesStaleClassOutput() throws Exception
+    {
+        final IProject project = javaProject( "StaleOutput" );
+        Files.writeString( project.getFile( "src/Example.java" ).getLocation().toFile().toPath(), "public class Example { }" );
+        assertEquals( Status.SUCCESS, build().status() );
+        final var stale = project.getFile( "bin/Stale.class" ).getLocation().toFile().toPath();
+        Files.write( stale, new byte[] { (byte) 0xCA, (byte) 0xFE, (byte) 0xBA, (byte) 0xBE } );
+        assertEquals( Status.SUCCESS, build().status() );
+        assertTrue( Files.exists( stale ), "An incremental build keeps output it did not write" );
+        final WorkspaceBuildResponse cleaned = service.cleanProjects( project.getName(), null, null );
+        assertEquals( Status.SUCCESS, cleaned.status(), cleaned.toString() );
+        assertFalse( Files.exists( stale ), "Clean must remove stale class files from the output folder" );
+        assertTrue( project.getFile( "bin/Example.class" ).exists(), "Clean must be followed by a build" );
+    }
+
+    @Test
+    public void cleanProjectsRejectsUnknownAndClosedProjectsWithoutBuilding() throws Exception
+    {
+        final IProject closed = controlledProject( "record" );
+        closed.close( monitor );
+        for ( final String names : List.of( "NoSuchProject_" + UUID.randomUUID(), closed.getName(), " , " ) )
+        {
+            final WorkspaceBuildResponse result = service.cleanProjects( names, null, null );
+            assertEquals( Status.FAILED, result.status(), result.toString() );
+            assertEquals( Phase.VALIDATION, result.phase() );
+            assertEquals( BuildKind.CLEAN, result.buildKind() );
+            assertEquals( DiagnosticCode.VALIDATION_ERROR, result.diagnostics().getFirst().code() );
+            assertFalse( result.buildCompleted() );
+        }
+        assertTrue( service.cleanProjects( closed.getName(), null, null ).diagnostics().getFirst().message().contains( "Closed" ) );
+        assertTrue( ControlledBuilder.calls.isEmpty(), ControlledBuilder.calls.toString() );
+    }
+
+    private static int indexOfBuild( final List<String> calls, final IProject project )
+    {
+        for ( int i = 0; i < calls.size(); i++ )
+        {
+            if ( calls.get( i ).startsWith( project.getName() + ":build:" ) )
+            {
+                return i;
+            }
+        }
+        return -1;
     }
 
     private WorkspaceBuildResponse build()
@@ -349,6 +456,7 @@ public class WorkspaceBuildServicePDETest
         ControlledBuilder.exited = new CountDownLatch( 1 );
         ControlledBuilder.lastKind = -1;
         ControlledBuilder.cleaned = false;
+        ControlledBuilder.calls.clear();
         final IProject project = project( "ControlledBuilder" );
         configureBuilder( project, mode );
         return project;
@@ -374,11 +482,14 @@ public class WorkspaceBuildServicePDETest
         static volatile CountDownLatch exited;
         static volatile int lastKind;
         static volatile boolean cleaned;
+        /** "project:clean" and "project:build:kind", in the order the builders ran. */
+        static final List<String> calls = Collections.synchronizedList( new ArrayList<>() );
 
         @Override
         protected IProject[] build( final int kind, final Map<String, String> args, final IProgressMonitor monitor ) throws CoreException
         {
             lastKind = kind;
+            calls.add( getProject().getName() + ":build:" + kind );
             switch ( args.get( "mode" ) )
             {
                 case "fail" -> throw new CoreException( new org.eclipse.core.runtime.Status(
@@ -417,6 +528,7 @@ public class WorkspaceBuildServicePDETest
         protected void clean( final IProgressMonitor monitor )
         {
             cleaned = true;
+            calls.add( getProject().getName() + ":clean" );
         }
     }
 }

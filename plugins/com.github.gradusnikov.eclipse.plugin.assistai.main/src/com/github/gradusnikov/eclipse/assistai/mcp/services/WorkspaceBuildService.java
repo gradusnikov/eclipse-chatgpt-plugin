@@ -4,12 +4,18 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
+import org.eclipse.core.resources.IBuildConfiguration;
 import org.eclipse.core.resources.IMarker;
+import org.eclipse.core.resources.IProject;
 import org.eclipse.core.resources.IResource;
 import org.eclipse.core.resources.IWorkspace;
 import org.eclipse.core.resources.IncrementalProjectBuilder;
@@ -41,15 +47,47 @@ import com.github.gradusnikov.eclipse.assistai.mcp.results.WorkspaceBuildRespons
 @Creatable
 public class WorkspaceBuildService
 {
+    static final String WORKSPACE_SCOPE = "WORKSPACE";
+
     private final IWorkspace workspace = ResourcesPlugin.getWorkspace();
 
     public WorkspaceBuildResponse buildWorkspace( final String buildKind, final String refreshBeforeBuild,
             final String maxProblems )
     {
+        return run( () -> parseBuildKind( buildKind ), () -> null, WORKSPACE_SCOPE, refreshBeforeBuild, maxProblems );
+    }
+
+    /**
+     * Project &gt; Clean followed by a build, as the Clean dialog does with "Build
+     * immediately": discards the named projects' build output and state, then builds them
+     * and the projects they reference. With no names, cleans and builds the whole
+     * workspace.
+     *
+     * @param projectNames comma-separated names of open projects; null or blank for all
+     */
+    public WorkspaceBuildResponse cleanProjects( final String projectNames, final String refreshBeforeBuild,
+            final String maxProblems )
+    {
+        final String requested = projectNames == null || projectNames.isBlank() ? WORKSPACE_SCOPE : projectNames.trim();
+        return run( () -> BuildKind.CLEAN, () -> resolveProjects( projectNames ), requested, refreshBeforeBuild,
+                maxProblems );
+    }
+
+    /**
+     * @param kindSupplier the build kind; may throw IllegalArgumentException
+     * @param projectsSupplier the projects to build, or null for the whole workspace; may
+     *            throw IllegalArgumentException
+     * @param requestedScope the scope to report if the projects cannot be resolved
+     */
+    private WorkspaceBuildResponse run( final Supplier<BuildKind> kindSupplier,
+            final Supplier<List<IProject>> projectsSupplier, final String requestedScope,
+            final String refreshBeforeBuild, final String maxProblems )
+    {
         final long started = System.nanoTime();
         final IProgressMonitor monitor = OperationContext.current().map( Operation::monitor )
                 .orElseGet( NullProgressMonitor::new );
         BuildKind kind = null;
+        String scope = requestedScope;
         boolean refresh = true;
         boolean completed = false;
         Phase phase = Phase.VALIDATION;
@@ -58,8 +96,9 @@ public class WorkspaceBuildService
         final List<Diagnostic> diagnostics = new ArrayList<>();
         try
         {
-            kind = buildKind == null || buildKind.isBlank() ? BuildKind.INCREMENTAL
-                    : BuildKind.valueOf( buildKind.trim().toUpperCase( Locale.ROOT ) );
+            kind = kindSupplier.get();
+            final List<IProject> projects = projectsSupplier.get();
+            scope = projects == null ? WORKSPACE_SCOPE : names( projects );
             if ( refreshBeforeBuild != null && !refreshBeforeBuild.isBlank() )
             {
                 if ( !"true".equalsIgnoreCase( refreshBeforeBuild.trim() )
@@ -77,7 +116,7 @@ public class WorkspaceBuildService
             phase = Phase.WAITING;
             monitor.setTaskName( "Waiting to build the workspace" );
             checkCancelled( monitor );
-            // Keep refresh, build and the marker snapshot together. The root rule also
+            // Keep refresh, clean, build and the marker snapshot together. The root rule also
             // serializes with automatic builds and prevents a second build changing markers.
             final var rule = workspace.getRoot();
             Job.getJobManager().beginRule( rule, monitor );
@@ -91,15 +130,23 @@ public class WorkspaceBuildService
                     workspace.getRoot().refreshLocal( IResource.DEPTH_INFINITE, progress.split( 20 ) );
                 }
                 checkCancelled( monitor );
+                if ( kind == BuildKind.CLEAN )
+                {
+                    phase = Phase.CLEAN;
+                    progress.setTaskName( "Cleaning " + describe( scope ) );
+                    // Only the named projects are cleaned; their references are built, not cleaned.
+                    build( projects, IncrementalProjectBuilder.CLEAN_BUILD, false, progress.split( 20 ) );
+                    checkCancelled( monitor );
+                }
                 phase = Phase.BUILD;
-                progress.setTaskName( "Running " + kind + " workspace build" );
-                workspace.build( kind == BuildKind.FULL ? IncrementalProjectBuilder.FULL_BUILD
-                        : IncrementalProjectBuilder.INCREMENTAL_BUILD, progress.split( 70 ) );
+                progress.setTaskName( "Running " + kind + " build of " + describe( scope ) );
+                build( projects, kind == BuildKind.FULL ? IncrementalProjectBuilder.FULL_BUILD
+                        : IncrementalProjectBuilder.INCREMENTAL_BUILD, true, progress.split( kind == BuildKind.CLEAN ? 50 : 70 ) );
                 completed = true;
                 checkCancelled( monitor );
                 phase = Phase.DIAGNOSTICS;
                 progress.setTaskName( "Collecting post-build problems" );
-                problems = collectProblems( limit, monitor );
+                problems = collectProblems( projects, limit, monitor );
                 checkCancelled( monitor );
                 phase = Phase.COMPLETED;
                 status = problems.hasErrors() ? Status.COMPLETED_WITH_ERRORS : Status.SUCCESS;
@@ -129,11 +176,102 @@ public class WorkspaceBuildService
             monitor.done();
         }
         final long duration = TimeUnit.NANOSECONDS.toMillis( System.nanoTime() - started );
-        final String summary = "Workspace build " + status + " after " + duration + "ms (" + phase + ")."
+        final String what = kind == BuildKind.CLEAN ? "Clean and build of " + describe( scope ) : "Workspace build";
+        final String summary = what + " " + status + " after " + duration + "ms (" + phase + ")."
                 + ( problems == null ? " No post-build problem snapshot is available."
                         : " " + problems.errorCount() + " errors, " + problems.warningCount() + " warnings." );
-        return new WorkspaceBuildResponse( status, kind, "WORKSPACE", refresh, completed, phase, duration,
+        return new WorkspaceBuildResponse( status, kind, scope, refresh, completed, phase, duration,
                 problems, List.copyOf( diagnostics ), summary );
+    }
+
+    private static BuildKind parseBuildKind( final String buildKind )
+    {
+        if ( buildKind == null || buildKind.isBlank() )
+        {
+            return BuildKind.INCREMENTAL;
+        }
+        final String name = buildKind.trim().toUpperCase( Locale.ROOT );
+        if ( BuildKind.CLEAN.name().equals( name ) )
+        {
+            throw new IllegalArgumentException( "buildWorkspace does not clean; use cleanProjects for Project > Clean." );
+        }
+        return BuildKind.valueOf( name );
+    }
+
+    /**
+     * @return the open projects named, in the order given and without duplicates; null
+     *         when no names are given, meaning the whole workspace
+     * @throws IllegalArgumentException when a name is not an open project
+     */
+    private List<IProject> resolveProjects( final String projectNames )
+    {
+        if ( projectNames == null || projectNames.isBlank() )
+        {
+            return null;
+        }
+        final Set<String> names = Arrays.stream( projectNames.split( "," ) ).map( String::trim )
+                .filter( name -> !name.isEmpty() ).collect( Collectors.toCollection( LinkedHashSet::new ) );
+        if ( names.isEmpty() )
+        {
+            throw new IllegalArgumentException( "projectNames names no project: '" + projectNames + "'." );
+        }
+        final List<IProject> projects = new ArrayList<>();
+        final List<String> missing = new ArrayList<>();
+        final List<String> closed = new ArrayList<>();
+        for ( final String name : names )
+        {
+            final IProject project = workspace.getRoot().getProject( name );
+            if ( !project.exists() )
+            {
+                missing.add( name );
+            }
+            else if ( !project.isOpen() )
+            {
+                closed.add( name );
+            }
+            else
+            {
+                projects.add( project );
+            }
+        }
+        if ( !missing.isEmpty() || !closed.isEmpty() )
+        {
+            throw new IllegalArgumentException( ( missing.isEmpty() ? "" : "No such project: " + String.join( ", ", missing ) + ". " )
+                    + ( closed.isEmpty() ? "" : "Closed, so it cannot be built: " + String.join( ", ", closed ) + ". " )
+                    + "Use listProjects for the exact names." );
+        }
+        return List.copyOf( projects );
+    }
+
+    /**
+     * Builds the whole workspace when {@code projects} is null, otherwise the projects'
+     * active build configurations - with the configurations they reference when
+     * {@code withReferences}.
+     */
+    private void build( final List<IProject> projects, final int kind, final boolean withReferences,
+            final IProgressMonitor monitor ) throws CoreException
+    {
+        if ( projects == null )
+        {
+            workspace.build( kind, monitor );
+            return;
+        }
+        final IBuildConfiguration[] configs = new IBuildConfiguration[projects.size()];
+        for ( int i = 0; i < configs.length; i++ )
+        {
+            configs[i] = projects.get( i ).getActiveBuildConfig();
+        }
+        workspace.build( configs, kind, withReferences, monitor );
+    }
+
+    private static String names( final List<IProject> projects )
+    {
+        return projects.stream().map( IProject::getName ).collect( Collectors.joining( ", " ) );
+    }
+
+    private static String describe( final String scope )
+    {
+        return WORKSPACE_SCOPE.equals( scope ) ? "the workspace" : scope;
     }
 
     private static void checkCancelled( final IProgressMonitor monitor )
@@ -157,9 +295,26 @@ public class WorkspaceBuildService
         }
     }
 
-    private CompilationProblemsResponse collectProblems( final int limit, final IProgressMonitor monitor ) throws CoreException
+    /**
+     * @param projects the projects whose markers to report, or null for every project
+     */
+    private CompilationProblemsResponse collectProblems( final List<IProject> projects, final int limit,
+            final IProgressMonitor monitor ) throws CoreException
     {
-        final IMarker[] markers = workspace.getRoot().findMarkers( IMarker.PROBLEM, true, IResource.DEPTH_INFINITE );
+        final IMarker[] markers;
+        if ( projects == null )
+        {
+            markers = workspace.getRoot().findMarkers( IMarker.PROBLEM, true, IResource.DEPTH_INFINITE );
+        }
+        else
+        {
+            final List<IMarker> found = new ArrayList<>();
+            for ( final IProject project : projects )
+            {
+                found.addAll( List.of( project.findMarkers( IMarker.PROBLEM, true, IResource.DEPTH_INFINITE ) ) );
+            }
+            markers = found.toArray( IMarker[]::new );
+        }
         // Reuse the analysis response shape, but avoid source/quick-fix resolution while
         // holding the workspace rule: that can need the UI thread or trigger more work.
         Arrays.sort( markers, Comparator.comparingInt( (IMarker marker) -> marker.getAttribute( IMarker.SEVERITY, -1 ) ).reversed() );
@@ -195,7 +350,8 @@ public class WorkspaceBuildService
             files.add( new FileProblems( resource.getProject() == null ? null : resource.getProject().getName(),
                     resource.getProjectRelativePath().toString(), List.copyOf( entry.getValue() ) ) );
         }
-        return new CompilationProblemsResponse( "Scope: All Projects", markers.length, errors, warnings, infos,
+        final String scope = projects == null ? "Scope: All Projects" : "Scope: Projects " + names( projects );
+        return new CompilationProblemsResponse( scope, markers.length, errors, warnings, infos,
                 List.copyOf( files ), markers.length > limit,
                 "Showing " + Math.min( limit, markers.length ) + " of " + markers.length + " post-build problems." );
     }

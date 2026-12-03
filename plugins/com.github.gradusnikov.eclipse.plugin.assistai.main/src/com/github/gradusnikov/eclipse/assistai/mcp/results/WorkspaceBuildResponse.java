@@ -5,6 +5,8 @@ import java.util.List;
 /**
  * A completed invocation of Eclipse's workspace builders, not a Maven launch.
  *
+ * @param scope {@code WORKSPACE}, or the names of the projects cleaned and built,
+ *            comma-separated; problems then covers only those projects
  * @param buildCompleted true only when the workspace build returned normally; a later
  *            cancellation or diagnostic collection failure can still prevent SUCCESS
  * @param problems the post-build marker snapshot, or null if it could not be collected;
@@ -30,14 +32,17 @@ public record WorkspaceBuildResponse(
         SUCCESS, COMPLETED_WITH_ERRORS, FAILED, CANCELLED
     }
 
-    /** FULL invokes FULL_BUILD, never CLEAN_BUILD. */
+    /**
+     * FULL invokes FULL_BUILD, never CLEAN_BUILD. CLEAN, from cleanProjects, invokes
+     * CLEAN_BUILD and then an incremental build, as Project &gt; Clean does.
+     */
     public enum BuildKind
     {
-        INCREMENTAL, FULL
+        INCREMENTAL, FULL, CLEAN
     }
 
     public enum Phase
     {
-        VALIDATION, WAITING, REFRESH, BUILD, DIAGNOSTICS, COMPLETED
+        VALIDATION, WAITING, REFRESH, CLEAN, BUILD, DIAGNOSTICS, COMPLETED
     }
 }
