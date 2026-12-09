@@ -113,6 +113,27 @@ public class ProjectToolResponsesPDETest
         assertEquals( "MyProject", anImport().projectName() );
     }
 
+    // ---- ProjectLifecycleResponse -----------------------------------------
+
+    private static ProjectLifecycleResponse aClosedProject()
+    {
+        return ProjectLifecycleResponse.of( ProjectLifecycleResponse.Status.CLOSED, "MyProject", "/tmp/MyProject",
+                null );
+    }
+
+    @Test
+    public void projectLifecycleSerializesExactlyTheFieldsItAdvertises()
+    {
+        assertEquals( properties( ProjectLifecycleResponse.class ).keySet(),
+                McpJson.toMap( aClosedProject() ).keySet() );
+
+        // A close deletes nothing, so deletedContents is null - and the schema has to
+        // admit that rather than promise a boolean the call never sends.
+        assertEquals( List.of( "boolean", "null" ),
+                SchemaTypes.alternatives( property( properties( ProjectLifecycleResponse.class ), "deletedContents" ) ),
+                "deletedContents is true, false or absent, and the advertised schema must say so" );
+    }
+
     // ---- listMavenProjects -----------------------------------------------
 
     private static MavenProjectListResponse aMavenWorkspace()
