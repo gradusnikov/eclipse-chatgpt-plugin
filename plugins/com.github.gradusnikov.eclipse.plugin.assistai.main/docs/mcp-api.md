@@ -49,7 +49,7 @@ a `status` a caller can branch on, and `diagnostics` carrying a coded
 | [eclipse-coder](#eclipse-coder) | 23 |
 | [eclipse-context](#eclipse-context) | 7 |
 | [eclipse-git](#eclipse-git) | 30 |
-| [eclipse-ide](#eclipse-ide) | 43 |
+| [eclipse-ide](#eclipse-ide) | 45 |
 | [eclipse-pde](#eclipse-pde) | 6 |
 | [eclipse-runner](#eclipse-runner) | 18 |
 | [eclipse-tcpip-monitor](#eclipse-tcpip-monitor) | 14 |
@@ -838,6 +838,29 @@ Cleans projects and builds them again, like Project > Clean with 'Build immediat
 | `maxProblems` | string |  | Maximum problem details, 0 to 1000 (default: 100). Counts always include all problems |
 
 **Returns** [`WorkspaceBuildResponse`](#workspacebuildresponse)
+
+### `closeProject`
+
+Closes a project without removing it from the workspace: its files stay on disk and openProject reopens it. status is CLOSED, ALREADY_CLOSED (it was already closed, which is an answer and not a failure) or FAILED, whose diagnostics name the reason - PROJECT_NOT_FOUND for a name no project has. location is where the project's content lives on disk.
+
+| Parameter | Type | | Description |
+|---|---|---|---|
+| `projectName` | string | \* | The exact Eclipse project name (use listProjects to find it) |
+
+**Returns** [`ProjectLifecycleResponse`](#projectlifecycleresponse)
+
+### `deleteProject` *(confirm)*
+
+Deletes a project from the Eclipse workspace. deleteContents (default false) is the choice the IDE's Delete dialog offers: false removes only the workspace entry and leaves the directory and every file on disk; true deletes the directory too. A closed project can be deleted as well. status is DELETED (contents kept), DELETED_WITH_CONTENTS (directory removed) or FAILED, whose diagnostics name the reason - PROJECT_NOT_FOUND for a name no project has. deletedContents repeats the choice, and location is the directory that was kept or removed.
+
+**Confirmation** "Delete project {projectName} from the workspace (delete contents: {deleteContents})?"
+
+| Parameter | Type | | Description |
+|---|---|---|---|
+| `projectName` | string | \* | The exact Eclipse project name (use listProjects to find it) |
+| `deleteContents` | boolean |  | If true, deletes the project's directory and content as well as its workspace entry. Default: false, which leaves every file on disk |
+
+**Returns** [`ProjectLifecycleResponse`](#projectlifecycleresponse)
 
 ### `executeQuickFix` *(long)*
 
@@ -2252,6 +2275,16 @@ Reads the content of the given web page and returns it as markdown, together wit
 | `diagnostics` | [`Diagnostic`](#diagnostic)[] |
 | `summaryText` | `String` |
 
+### `ProjectLifecycleResponse`
+
+| Field | Type |
+|---|---|
+| `status` | [`ProjectLifecycleResponseStatus`](#projectlifecycleresponsestatus) |
+| `projectName` | `String` |
+| `location` | `String` |
+| `deletedContents` | `Boolean` |
+| `diagnostics` | [`Diagnostic`](#diagnostic)[] |
+
 ### `QuickFixResponse`
 
 | Field | Type |
@@ -3122,6 +3155,10 @@ Reads the content of the given web page and returns it as markdown, together wit
 ### `WorkspaceBuildResponsePhase`
 
 `VALIDATION` \| `WAITING` \| `REFRESH` \| `CLEAN` \| `BUILD` \| `DIAGNOSTICS` \| `COMPLETED`
+
+### `ProjectLifecycleResponseStatus`
+
+`CLOSED` \| `ALREADY_CLOSED` \| `DELETED` \| `DELETED_WITH_CONTENTS` \| `FAILED`
 
 ### `QuickFixResponseStatus`
 

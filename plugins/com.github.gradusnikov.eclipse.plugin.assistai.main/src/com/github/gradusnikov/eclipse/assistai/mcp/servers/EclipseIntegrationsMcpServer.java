@@ -25,6 +25,7 @@ import com.github.gradusnikov.eclipse.assistai.mcp.results.MethodSourceResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.OpenProjectResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.PackageSummaryResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.ProjectLayoutResponse;
+import com.github.gradusnikov.eclipse.assistai.mcp.results.ProjectLifecycleResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.ProjectListResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.ProjectPropertiesResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.QuickFixResponse;
@@ -395,6 +396,33 @@ public class EclipseIntegrationsMcpServer
     String directoryPath )
     {
         return projectService.openProject( directoryPath );
+    }
+
+    @Tool( name = "closeProject", description = "Closes a project without removing it from the workspace: its files stay on disk and openProject reopens it. "
+            + "status is CLOSED, ALREADY_CLOSED (it was already closed, which is an answer and not a failure) or FAILED, whose diagnostics name the reason - "
+            + "PROJECT_NOT_FOUND for a name no project has. location is where the project's content lives on disk.",
+            type = "object", outputType = ProjectLifecycleResponse.class )
+    public ProjectLifecycleResponse closeProject( @ToolParam( name = "projectName", description = "The exact Eclipse project name (use listProjects to find it)", required = true )
+    String projectName )
+    {
+        return projectService.closeProject( projectName );
+    }
+
+    @Tool( name = "deleteProject", confirm = "Delete project {projectName} from the workspace (delete contents: {deleteContents})?", description = "Deletes a project from the Eclipse workspace. "
+            + "deleteContents (default false) is the choice the IDE's Delete dialog offers: false removes only the workspace entry and leaves the directory and every file on disk; "
+            + "true deletes the directory too. A closed project can be deleted as well. status is DELETED (contents kept), DELETED_WITH_CONTENTS (directory removed) or FAILED, "
+            + "whose diagnostics name the reason - PROJECT_NOT_FOUND for a name no project has. deletedContents repeats the choice, and location is the directory that was kept or removed.",
+            type = "object", outputType = ProjectLifecycleResponse.class )
+    public ProjectLifecycleResponse deleteProject(
+            @ToolParam( name = "projectName", description = "The exact Eclipse project name (use listProjects to find it)", required = true )
+            String projectName,
+            @ToolParam( name = "deleteContents", type = "boolean", description = "If true, deletes the project's directory and content as well as its workspace entry. Default: false, which leaves every file on disk", required = false )
+            String deleteContents )
+    {
+        // Every tool argument arrives as a String, so a declared Boolean parameter would
+        // fail at Method.invoke with an argument type mismatch. Parse it here instead.
+        boolean deleteTheContents = Optional.ofNullable( deleteContents ).map( Boolean::parseBoolean ).orElse( false );
+        return projectService.deleteProject( projectName, deleteTheContents );
     }
 
     @Tool( name = "getCurrentlyOpenedFile", description = "Gets the file the user currently has open in the Eclipse editor, with its exact content. "
