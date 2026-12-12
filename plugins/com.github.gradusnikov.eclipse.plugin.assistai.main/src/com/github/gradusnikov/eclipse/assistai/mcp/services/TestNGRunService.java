@@ -377,7 +377,15 @@ public class TestNGRunService
             boolean coverage = withCoverage && coverageMode != null && supportsMode( launchable.configuration(), coverageMode );
             long launchStarted = System.currentTimeMillis();
             operation.ifPresent( op -> op.setProgress( "waiting for the workspace build" ) );
-            UnitTestService.awaitBuilds( waitMillis );
+            // As "Run As" does, if the user's preference says to. Run as an operation the
+            // wait has no bound but cancellation; called directly, the caller's timeout is it.
+            if ( !UnitTestService.awaitBuildsBeforeLaunch( operation.isPresent() ? 0 : waitMillis ) )
+            {
+                return TestRunResponse.aborted( RunStatus.TIMED_OUT, projectName, requested,
+                        Diagnostic.retryable( DiagnosticCode.OPERATION_TIMED_OUT,
+                                UnitTestService.buildStillRunning( TimeUnit.MILLISECONDS.toSeconds( waitMillis ) ) ),
+                        elapsed( started ) );
+            }
             ILaunch launch = launch( launchable.configuration(), coverage ? coverageMode : ILaunchManager.RUN_MODE );
             LAST_CONFIGURATIONS.put( projectName, launchable.configuration() );
             StringBuffer stderr = new StringBuffer();

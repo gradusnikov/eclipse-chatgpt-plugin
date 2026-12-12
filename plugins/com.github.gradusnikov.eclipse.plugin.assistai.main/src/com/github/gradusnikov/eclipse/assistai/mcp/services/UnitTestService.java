@@ -39,7 +39,9 @@ import org.eclipse.core.resources.IResource;
 import org.eclipse.core.resources.ResourcesPlugin;
 import org.eclipse.core.runtime.CoreException;
 import org.eclipse.core.runtime.ILog;
+import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.core.runtime.NullProgressMonitor;
+import org.eclipse.core.runtime.OperationCanceledException;
 import org.eclipse.core.runtime.Platform;
 import org.eclipse.core.runtime.jobs.IJobManager;
 import org.eclipse.core.runtime.jobs.Job;
@@ -546,29 +548,72 @@ public class UnitTestService {
     private static final String PREF_ENABLE_STATUS_HANDLERS = DEBUG_CORE_NODE + ".PREF_ENABLE_STATUS_HANDLERS";
 
     /**
-     * Waits, at most {@code maxMillis}, for the workspace builds that are running or
-     * scheduled - an auto-build an edit just set off, or a manual build - as the IDE's
-     * "Run As" waits for them before it launches, so that a test is not run from the class
-     * files of before the edit.
+     * The IDE's "Wait for ongoing build to complete before launching" preference
+     * ({@code IInternalDebugUIConstants.PREF_WAIT_FOR_BUILD}, internal, so inlined):
+     * {@value #WAIT_ALWAYS} (the default), {@code never} or {@code prompt}.
      */
-    public static void awaitBuilds( long maxMillis )
+    static final String PREF_WAIT_FOR_BUILD = "org.eclipse.debug.ui.wait_for_build";
+    static final String WAIT_ALWAYS = "always";
+    static final String WAIT_NEVER = "never";
+
+    /**
+     * Whether a launch waits for the ongoing workspace builds first, as the user's
+     * {@link #PREF_WAIT_FOR_BUILD} has "Run As" do. {@code prompt} counts as waiting: the
+     * IDE would ask, and a tool call has no one to answer, so it does what the default does.
+     */
+    public static boolean waitForBuildBeforeLaunch()
     {
-        IJobManager jobs = Job.getJobManager();
-        long deadline = System.currentTimeMillis() + maxMillis;
-        while ( ( jobs.find( ResourcesPlugin.FAMILY_AUTO_BUILD ).length > 0
-                || jobs.find( ResourcesPlugin.FAMILY_MANUAL_BUILD ).length > 0 )
-                && System.currentTimeMillis() < deadline )
+        return !WAIT_NEVER.equals( Platform.getPreferencesService().getString( "org.eclipse.debug.ui",
+                PREF_WAIT_FOR_BUILD, WAIT_ALWAYS, null ) );
+    }
+
+    /**
+     * Waits for the workspace builds that are running or scheduled - an auto-build an edit
+     * just set off, or a manual build - when {@link #waitForBuildBeforeLaunch()} says to,
+     * the way the IDE's "Run As" joins them before it launches, so that a test is not run
+     * from the class files of before the edit.
+     * <p>
+     * Like the IDE this sets no limit of its own: how long a build takes is the project's
+     * business. {@code limitMillis} is the caller's own bound, and {@code 0} or less means
+     * none. Cancelling the operation interrupts the wait.
+     *
+     * @return {@code false} if the caller's limit passed with a build still going, so that
+     *         nothing is launched from out-of-date class files
+     * @throws InterruptedException if the wait was cancelled
+     */
+    public static boolean awaitBuildsBeforeLaunch( long limitMillis ) throws InterruptedException
+    {
+        if ( !waitForBuildBeforeLaunch() )
         {
-            try
-            {
-                Thread.sleep( 100 );
-            }
-            catch ( InterruptedException e )
-            {
-                Thread.currentThread().interrupt();
-                return;
-            }
+            return true;
         }
+        long deadline = limitMillis > 0 ? System.currentTimeMillis() + limitMillis : Long.MAX_VALUE;
+        IProgressMonitor untilDeadline = new NullProgressMonitor()
+        {
+            @Override
+            public boolean isCanceled()
+            {
+                return System.currentTimeMillis() >= deadline;
+            }
+        };
+        IJobManager jobs = Job.getJobManager();
+        try
+        {
+            jobs.join( ResourcesPlugin.FAMILY_AUTO_BUILD, untilDeadline );
+            jobs.join( ResourcesPlugin.FAMILY_MANUAL_BUILD, untilDeadline );
+        }
+        catch ( OperationCanceledException e )
+        {
+            return false;
+        }
+        return true;
+    }
+
+    /** Why nothing was launched when {@link #awaitBuildsBeforeLaunch} ran out of the caller's time. */
+    static String buildStillRunning( long timeoutSeconds )
+    {
+        return "A workspace build was still running after " + timeoutSeconds + " seconds, so the tests were not "
+                + "launched from out-of-date class files. Retry once the build finishes, or pass a longer timeout.";
     }
 
     /**
@@ -1234,9 +1279,15 @@ public class UnitTestService {
                 long launchStartTime = System.currentTimeMillis();
                 final ILaunch[] launchRef = new ILaunch[1];
                 final CoreException[] launchError = new CoreException[1];
-                // As "Run As" does: wait for the builds an edit set off, then build if required.
-                awaitBuilds( operation.isPresent() ? TimeUnit.MINUTES.toMillis( MAX_TEST_RUN_MINUTES )
-                        : TimeUnit.SECONDS.toMillis( timeout ) );
+                // As "Run As" does: wait for the builds an edit set off, if the user's
+                // preference says to, then build if required. Run as an operation the wait
+                // has no bound but cancellation; called directly, the caller's timeout is it.
+                operation.ifPresent( op -> op.setProgress( "waiting for the workspace build" ) );
+                if ( !awaitBuildsBeforeLaunch( operation.isPresent() ? 0 : TimeUnit.SECONDS.toMillis( timeout ) ) ) {
+                    return TestRunResponse.aborted( RunStatus.TIMED_OUT, projectName, requestedClasses,
+                            Diagnostic.retryable( DiagnosticCode.OPERATION_TIMED_OUT, buildStillRunning( timeout ) ),
+                            elapsed( runStartMillis ) );
+                }
                 boolean build = buildBeforeLaunch();
                 // Launch the tests
                 sync.syncExec(() -> {
