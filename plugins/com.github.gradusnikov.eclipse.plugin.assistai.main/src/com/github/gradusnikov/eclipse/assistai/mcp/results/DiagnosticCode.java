@@ -179,6 +179,15 @@ public enum DiagnosticCode
     /** Coverage was requested but no coverage tooling (EclEmma/JaCoCo) is installed. */
     COVERAGE_UNAVAILABLE,
 
+    /**
+     * What was run may not hold everything it needs: a TestNG
+     * {@code dependsOnMethods}/{@code dependsOnGroups} entry that names no test TestNG
+     * runs, on which TestNG stops the whole run; the group dependencies a package run does
+     * not add; or a requested method that is disabled or not a test, which TestNG does
+     * not run. The message names them. A warning, not a failure.
+     */
+    TEST_TARGET_INCOMPLETE,
+
     // --- TCP/IP monitor ---
 
     /**
@@ -209,13 +218,13 @@ public enum DiagnosticCode
      * Whether a response carrying this code means the call did not do what was asked,
      * so its MCP result is flagged {@code isError}.
      * <p>
-     * Two codes are warnings on a call that otherwise succeeded: the edit was applied
-     * but the editor could not be revealed, and the tests ran but coverage could not be
-     * collected. Reporting those as failures would send a caller to redo work that is
+     * Three codes are warnings on a call that otherwise succeeded: the edit was applied
+     * but the editor could not be revealed, the tests ran but coverage could not be
+     * collected, and the tests ran but without something they depend on. Reporting those as failures would send a caller to redo work that is
      * already done.
      */
     public boolean failsCall()
     {
-        return this != EDITOR_REVEAL_FAILED && this != COVERAGE_UNAVAILABLE;
+        return this != EDITOR_REVEAL_FAILED && this != COVERAGE_UNAVAILABLE && this != TEST_TARGET_INCOMPLETE;
     }
 }

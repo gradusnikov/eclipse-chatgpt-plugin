@@ -1,5 +1,6 @@
 package com.github.gradusnikov.eclipse.assistai.mcp.servers;
 
+import java.util.List;
 import java.util.Optional;
 
 import org.eclipse.e4.core.di.annotations.Creatable;
@@ -19,6 +20,7 @@ import com.github.gradusnikov.eclipse.assistai.mcp.results.StepResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.StopApplicationResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.TestNGLaunchConfigurationResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.services.JavaLaunchService;
+import com.github.gradusnikov.eclipse.assistai.mcp.results.LaunchConfigurationDeletedResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.services.TestNGLaunchService;
 
 import jakarta.inject.Inject;
@@ -105,32 +107,44 @@ public class EclipseRunnerMcpServer
         return javaLaunchService.listLaunchConfigurations( typeFilter );
     }
 
+    @Tool(name = "deleteTestNGLaunchConfiguration", confirm = "Delete the TestNG launch configuration {configurationName}?",
+          description = "Deletes a saved TestNG launch configuration, such as one createTestNGLaunchConfiguration or runTestNGTests(configurationName=...) saved. "
+              + "The name must be exact (names may contain commas, e.g. 'FooTest, ...'); a configuration of any other type is refused. "
+              + "runTestNGTests without configurationName saves nothing, so there is nothing to clean up after it.",
+          type = "object", outputType = LaunchConfigurationDeletedResponse.class)
+    public LaunchConfigurationDeletedResponse deleteTestNGLaunchConfiguration(
+            @ToolParam(name = "configurationName", description = "The exact name of the TestNG configuration to delete") String configurationName)
+    {
+        return testNGLaunchService.deleteLaunchConfiguration(configurationName);
+    }
+
     @Tool(name = "createTestNGLaunchConfiguration",
           description = "Creates and saves a TestNG launch configuration - the one Eclipse's 'Run As > TestNG Test' saves - without launching it. "
               + "Requires the TestNG for Eclipse plug-in; without it nothing is saved and diagnostics carry TESTNG_LAUNCH_TYPE_MISSING. "
-              + "Give exactly one target: className (optionally with methodName), packageName, suiteFile, or groups. "
+              + "Give exactly one target: className (one or more, comma-separated), packageName, suiteFile, or groups; methodName (one or more, comma-separated) narrows a single className to those methods. groups given with another target filters it to those groups instead of being the target (-groups), and excludeGroups leaves out the tests of those groups (-excludegroups); TestNG still runs the methods an included test depends on. "
               + "For groups, the test classes declaring them in @Test(groups=...) are found in the project and the projects it requires, and reported as groupClasses. "
               + "If a TestNG configuration of the same name exists it is updated in place (created=false); a configuration of any other type with that name is never overwritten (RESOURCE_ALREADY_EXISTS). "
-              + "Run the result with launchConfiguration(configurationName=...) and find it later with listLaunchConfigurations(typeFilter='testng'). "
-              + "Unlike the IDE action, dependsOnGroups/dependsOnMethods are not followed to add further classes.",
+              + "Run it with (eclipse-ide MCP server).runTestNGTests(configurationName=...), which returns per-test results, or launchConfiguration(configurationName=...), and find it later with listLaunchConfigurations(typeFilter='testng'). "
+              + "As in the IDE, a method or class target also gets every test it depends on, transitively, through dependsOnMethods and dependsOnGroups (across classes too), in the same configuration; these are listed in dependencies, and entries that name no test TestNG runs - none, or a disabled one or one that is not a test - in unresolvedDependencies, on which TestNG stops the whole run (unless the test says ignoreMissingDependencies). As in the IDE, a package target adds none, and warnings names the groups its tests depend on, which the run will not add. Priority does not add tests - it only orders those selected.",
           type = "object", outputType = TestNGLaunchConfigurationResponse.class)
     public TestNGLaunchConfigurationResponse createTestNGLaunchConfiguration(
             @ToolParam(name = "projectName", description = "The Eclipse project containing the tests (use listProjects to find it)") String projectName,
-            @ToolParam(name = "className", description = "Fully qualified test class name (e.g. 'com.example.FooTest')", required = false) String className,
-            @ToolParam(name = "methodName", description = "Test method name within className (e.g. 'testCreate'). Requires className", required = false) String methodName,
+            @ToolParam(name = "className", description = "One or more fully qualified test class names, comma-separated (e.g. 'com.example.FooTest')", required = false) String className,
+            @ToolParam(name = "methodName", description = "One or more test method names within className, comma-separated (e.g. 'testCreate'). Requires exactly one className", required = false) String methodName,
             @ToolParam(name = "packageName", description = "Fully qualified package whose tests to run (e.g. 'com.example.service')", required = false) String packageName,
-            @ToolParam(name = "suiteFile", description = "Project-relative path of a TestNG suite file (e.g. 'src/test/resources/testng.xml')", required = false) String suiteFile,
-            @ToolParam(name = "groups", description = "Comma-separated TestNG group names (e.g. 'smoke,fast')", required = false) String groups,
+            @ToolParam(name = "suiteFile", description = "Project-relative path of a TestNG suite file (e.g. 'src/test/resources/testng.xml'), or the absolute path of one outside the project", required = false) String suiteFile,
+            @ToolParam(name = "groups", description = "Comma-separated TestNG group names (e.g. 'smoke,fast'): the target on their own, a filter on another target", required = false) String groups,
+            @ToolParam(name = "excludeGroups", description = "Optional comma-separated TestNG group names whose tests are left out (e.g. 'slow,integration')", required = false) String excludeGroups,
             @ToolParam(name = "configurationName", description = "Optional name for the configuration. Default follows the IDE: the simple class name, 'Class.method', 'package <name>', or '<project>_<suite path with dots>' for a suite; '<project> groups <names>' for groups", required = false) String configurationName,
             @ToolParam(name = "vmArgs", description = "Optional JVM arguments (e.g. '-Xmx512m -Dfoo=bar')", required = false) String vmArgs,
             @ToolParam(name = "programArgs", description = "Optional program arguments passed to TestNG", required = false) String programArgs)
     {
-        return testNGLaunchService.createLaunchConfiguration(projectName, className, methodName, packageName,
-                suiteFile, groups, configurationName, vmArgs, programArgs);
+        return testNGLaunchService.createLaunchConfiguration(new TestNGLaunchService.Request(projectName, className,
+                methodName, packageName, suiteFile, groups, excludeGroups, List.of(), configurationName, vmArgs, programArgs));
     }
 
     @Tool(name = "launchConfiguration", longExecution = true,
-          description = "Launches an existing saved launch configuration by name, exactly as it would run from Eclipse's Run/Debug Configurations dialog (reusing its classpath, program/VM arguments, environment variables, working directory, and agent settings such as JRebel). Use listLaunchConfigurations to find the name. Unlike runJavaApplication/debugJavaApplication, this does NOT create a throwaway configuration. If timeout > 0, waits for the process to finish; if timeout = 0, launches in background and returns immediately. Reports status, exitCode (null when still running), timedOut, and separate stdout/stderr with truncation counts. For JUnit test launches (plain tests or plug-in tests), use the dedicated runJUnitTests (eclipse-ide) or runJUnitPluginTests (eclipse-pde) tools instead — they provide structured test results, per-test status, and polling support that this generic launcher does not. TestNG configurations, including those saved by createTestNGLaunchConfiguration, are run with this tool.",
+          description = "Launches an existing saved launch configuration by name, exactly as it would run from Eclipse's Run/Debug Configurations dialog (reusing its classpath, program/VM arguments, environment variables, working directory, and agent settings such as JRebel). Use listLaunchConfigurations to find the name. Unlike runJavaApplication/debugJavaApplication, this does NOT create a throwaway configuration. If timeout > 0, waits for the process to finish; if timeout = 0, launches in background and returns immediately. Reports status, exitCode (null when still running), timedOut, and separate stdout/stderr with truncation counts. For test launches, use the dedicated runJUnitTests (eclipse-ide), runJUnitPluginTests (eclipse-pde) or runTestNGTests (eclipse-ide) tools instead — they provide structured test results, per-test status, and polling support that this generic launcher does not. runTestNGTests also runs a saved TestNG configuration by name.",
           type = "object", outputType = LaunchResponse.class)
     public LaunchResponse launchConfiguration(
             @ToolParam(name = "configurationName", description = "The exact name of the launch configuration to launch (e.g., 'Run Snapshot App No Data Compass Local')") String configurationName,

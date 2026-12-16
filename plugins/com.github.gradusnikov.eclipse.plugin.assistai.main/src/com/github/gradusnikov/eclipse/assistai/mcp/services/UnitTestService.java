@@ -39,7 +39,12 @@ import org.eclipse.core.resources.IResource;
 import org.eclipse.core.resources.ResourcesPlugin;
 import org.eclipse.core.runtime.CoreException;
 import org.eclipse.core.runtime.ILog;
+import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.core.runtime.NullProgressMonitor;
+import org.eclipse.core.runtime.OperationCanceledException;
+import org.eclipse.core.runtime.Platform;
+import org.eclipse.core.runtime.jobs.IJobManager;
+import org.eclipse.core.runtime.jobs.Job;
 import org.eclipse.debug.core.DebugPlugin;
 import org.eclipse.debug.core.ILaunchConfiguration;
 import org.eclipse.debug.core.ILaunchConfigurationType;
@@ -175,7 +180,7 @@ public class UnitTestService {
                             result.failureTrace(), result.traceTruncated(), result.source(),
                             result.executionTime() ) );
                     case SKIPPED, UNKNOWN -> skipped.add( new SkippedTestResult( result.className(),
-                            result.testName(), result.message() ) );
+                            result.testName(), result.message(), List.of() ) );
                     case PASSED -> { /* counted only */ }
                 }
             }
@@ -541,6 +546,85 @@ public class UnitTestService {
      */
     private static final String DEBUG_CORE_NODE = "org.eclipse.debug.core";
     private static final String PREF_ENABLE_STATUS_HANDLERS = DEBUG_CORE_NODE + ".PREF_ENABLE_STATUS_HANDLERS";
+
+    /**
+     * The IDE's "Wait for ongoing build to complete before launching" preference
+     * ({@code IInternalDebugUIConstants.PREF_WAIT_FOR_BUILD}, internal, so inlined):
+     * {@value #WAIT_ALWAYS} (the default), {@code never} or {@code prompt}.
+     */
+    static final String PREF_WAIT_FOR_BUILD = "org.eclipse.debug.ui.wait_for_build";
+    static final String WAIT_ALWAYS = "always";
+    static final String WAIT_NEVER = "never";
+
+    /**
+     * Whether a launch waits for the ongoing workspace builds first, as the user's
+     * {@link #PREF_WAIT_FOR_BUILD} has "Run As" do. {@code prompt} counts as waiting: the
+     * IDE would ask, and a tool call has no one to answer, so it does what the default does.
+     */
+    public static boolean waitForBuildBeforeLaunch()
+    {
+        return !WAIT_NEVER.equals( Platform.getPreferencesService().getString( "org.eclipse.debug.ui",
+                PREF_WAIT_FOR_BUILD, WAIT_ALWAYS, null ) );
+    }
+
+    /**
+     * Waits for the workspace builds that are running or scheduled - an auto-build an edit
+     * just set off, or a manual build - when {@link #waitForBuildBeforeLaunch()} says to,
+     * the way the IDE's "Run As" joins them before it launches, so that a test is not run
+     * from the class files of before the edit.
+     * <p>
+     * Like the IDE this sets no limit of its own: how long a build takes is the project's
+     * business. {@code limitMillis} is the caller's own bound, and {@code 0} or less means
+     * none. Cancelling the operation interrupts the wait.
+     *
+     * @return {@code false} if the caller's limit passed with a build still going, so that
+     *         nothing is launched from out-of-date class files
+     * @throws InterruptedException if the wait was cancelled
+     */
+    public static boolean awaitBuildsBeforeLaunch( long limitMillis ) throws InterruptedException
+    {
+        if ( !waitForBuildBeforeLaunch() )
+        {
+            return true;
+        }
+        long deadline = limitMillis > 0 ? System.currentTimeMillis() + limitMillis : Long.MAX_VALUE;
+        IProgressMonitor untilDeadline = new NullProgressMonitor()
+        {
+            @Override
+            public boolean isCanceled()
+            {
+                return System.currentTimeMillis() >= deadline;
+            }
+        };
+        IJobManager jobs = Job.getJobManager();
+        try
+        {
+            jobs.join( ResourcesPlugin.FAMILY_AUTO_BUILD, untilDeadline );
+            jobs.join( ResourcesPlugin.FAMILY_MANUAL_BUILD, untilDeadline );
+        }
+        catch ( OperationCanceledException e )
+        {
+            return false;
+        }
+        return true;
+    }
+
+    /** Why nothing was launched when {@link #awaitBuildsBeforeLaunch} ran out of the caller's time. */
+    static String buildStillRunning( long timeoutSeconds )
+    {
+        return "A workspace build was still running after " + timeoutSeconds + " seconds, so the tests were not "
+                + "launched from out-of-date class files. Retry once the build finishes, or pass a longer timeout.";
+    }
+
+    /**
+     * The IDE's "Build (if required) before launching" preference, on by default: whether a
+     * launch builds the projects it runs first, as {@code DebugUITools.launch} has it do.
+     */
+    public static boolean buildBeforeLaunch()
+    {
+        return Platform.getPreferencesService().getBoolean( "org.eclipse.debug.ui",
+                "org.eclipse.debug.ui.build_before_launch", true, null );
+    }
 
     /** A {@code configuration.launch(...)} call that may throw, for {@link #launchWithoutStatusHandlerPrompts}. */
     @FunctionalInterface
@@ -1195,11 +1279,21 @@ public class UnitTestService {
                 long launchStartTime = System.currentTimeMillis();
                 final ILaunch[] launchRef = new ILaunch[1];
                 final CoreException[] launchError = new CoreException[1];
+                // As "Run As" does: wait for the builds an edit set off, if the user's
+                // preference says to, then build if required. Run as an operation the wait
+                // has no bound but cancellation; called directly, the caller's timeout is it.
+                operation.ifPresent( op -> op.setProgress( "waiting for the workspace build" ) );
+                if ( !awaitBuildsBeforeLaunch( operation.isPresent() ? 0 : TimeUnit.SECONDS.toMillis( timeout ) ) ) {
+                    return TestRunResponse.aborted( RunStatus.TIMED_OUT, projectName, requestedClasses,
+                            Diagnostic.retryable( DiagnosticCode.OPERATION_TIMED_OUT, buildStillRunning( timeout ) ),
+                            elapsed( runStartMillis ) );
+                }
+                boolean build = buildBeforeLaunch();
                 // Launch the tests
                 sync.syncExec(() -> {
                     try {
                         launchRef[0] = launchWithoutStatusHandlerPrompts(
-                                () -> configuration.launch(launchMode, new NullProgressMonitor()));
+                                () -> configuration.launch(launchMode, new NullProgressMonitor(), build));
                     } catch (CoreException e) {
                         // The launcher refused before any JVM started - a misconfigured launch
                         // or an unmet build-path requirement (e.g. JUnit 5 not on the build
@@ -1377,7 +1471,8 @@ public class UnitTestService {
         return resource instanceof IFile file ? file.getProjectRelativePath().toString() : null;
     }
 
-    private boolean likelyRequiresPdeHarness(IType type) throws JavaModelException
+    /** Whether the type's source uses workspace, UI or OSGi types: a heuristic over source text. */
+    static boolean likelyRequiresPdeHarness(IType type) throws JavaModelException
     {
         ICompilationUnit unit = type.getCompilationUnit();
         if (unit == null)
