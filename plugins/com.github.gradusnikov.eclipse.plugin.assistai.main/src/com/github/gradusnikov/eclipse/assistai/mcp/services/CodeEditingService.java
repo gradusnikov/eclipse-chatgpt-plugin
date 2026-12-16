@@ -303,6 +303,7 @@ public class CodeEditingService
             {
                 inserted = inserted + "\n";
             }
+            inserted = inDocumentLineDelimiters( document, inserted );
 
             int offset = lineStartOffset( document, atLine );
             TextEditRequest edit = new TextEditRequest( ContentRange.of( document, offset, 0 ), "", inserted );
@@ -924,6 +925,7 @@ public class CodeEditingService
             {
                 replacement = replacement + "\n";
             }
+            replacement = inDocumentLineDelimiters( document, replacement );
 
             ContentRange range = wholeLineRange( document, startLine, endLine );
             IRegion region = range.toRegion( document );
@@ -3181,6 +3183,19 @@ public class CodeEditingService
         return out.toString();
     }
 
+    /**
+     * {@code text} with its line breaks written the way {@code document} writes them.
+     * <p>
+     * Callers send {@code \n} whatever the file uses, so inserting their text as is into a
+     * CRLF file leaves it with mixed line endings. The document's first line break sets the
+     * rule; a document without one gives none, and the text is kept as sent.
+     */
+    private static String inDocumentLineDelimiters( IDocument document, String text )
+    {
+        String delimiter = TextUtilities.determineLineDelimiter( document.get(), null );
+        return delimiter == null || text.isEmpty() ? text : withLineDelimiter( text, delimiter );
+    }
+
     /** A write that was not needed. Nothing changed, so nothing is reported as changed. */
     private EditResult unchanged( IFile file )
     {
@@ -4569,6 +4584,9 @@ public class CodeEditingService
      * behaviour was {@code String.replace}, which silently edited every occurrence and
      * reported only that "the string was replaced" - so a caller asking to change one
      * line could change five without ever learning it.
+     * <p>
+     * Line breaks in {@code newString} are written the way the file writes them (see
+     * {@link #inDocumentLineDelimiters}), so an edit never mixes CRLF and LF.
      *
      * @param occurrence which match to act on; {@link Occurrence#UNIQUE} rejects
      *            ambiguity instead of resolving it
@@ -4631,7 +4649,7 @@ public class CodeEditingService
                 edits.add( new TextEditRequest(
                         ContentRange.of( document, match.getOffset(), match.getLength() ),
                         expectedText,
-                        replacement ) );
+                        inDocumentLineDelimiters( document, replacement ) ) );
             }
 
             return applyTextEdits( projectName, filePath, expectedModificationStamp, edits, preview );
@@ -4720,9 +4738,9 @@ public class CodeEditingService
     private List<IRegion> findOccurrencesFuzzy( String text, String needle, int searchStart, int searchEnd )
     {
         List<IRegion> matches = new ArrayList<>();
-        // Split the needle into logical lines, dropping the terminators; a trailing empty
-        // segment (needle ended with a newline) is kept as a required empty line so that a
-        // needle spanning "a\nb\n" still anchors a following line boundary.
+        // Split the needle into logical lines, dropping the terminators. A needle that ends with
+        // a newline leaves a trailing empty segment: it stands for that final line break, so
+        // "a\nb\n" matches lines a and b together with the terminator after b (see fuzzyMatchAt).
         String[] needleLines = needle.split( "\r\n|\r|\n", -1 );
 
         // The match is line-structured, so the anchor MUST be too: fuzzyMatchAt reads whole lines
@@ -4740,8 +4758,11 @@ public class CodeEditingService
             if ( matchEnd >= 0 )
             {
                 matches.add( new org.eclipse.jface.text.Region( pos, matchEnd - pos ) );
-                // Non-overlapping: resume at the first line boundary at or after the match end.
-                pos = nextLineStart( text, Math.max( matchEnd, pos + 1 ), searchEnd );
+                // Non-overlapping: resume at the first line boundary at or after the match end. A
+                // match that took its final line break already ends on one, and the line there
+                // may begin the next match.
+                pos = startsLine( text, matchEnd ) ? matchEnd
+                        : nextLineStart( text, Math.max( matchEnd, pos + 1 ), searchEnd );
             }
             else
             {
@@ -4774,6 +4795,17 @@ public class CodeEditingService
         return i + 1; // lone CR or LF
     }
 
+    /** Whether {@code offset} begins a line: it is preceded by a line terminator. */
+    private static boolean startsLine( String text, int offset )
+    {
+        if ( offset <= 0 || offset > text.length() )
+        {
+            return false;
+        }
+        char previous = text.charAt( offset - 1 );
+        return previous == '\n' || previous == '\r';
+    }
+
     /**
      * Attempts a fuzzy match of {@code needleLines} in {@code text} starting exactly at
      * {@code start}. Each needle line must equal the corresponding stretch of the document up to
@@ -4788,6 +4820,14 @@ public class CodeEditingService
         for ( int i = 0; i < needleLines.length; i++ )
         {
             boolean lastNeedleLine = i == needleLines.length - 1;
+
+            // A needle that ends with a line break has an empty last segment. It stands for that
+            // line break, which the previous line already required, so the match ends just after
+            // it. Comparing it with the next document line would demand an empty line there.
+            if ( lastNeedleLine && i > 0 && needleLines[i].isEmpty() )
+            {
+                return cursor;
+            }
 
             // The document line runs from cursor up to the next terminator (or searchEnd).
             int lineEnd = cursor;
