@@ -937,8 +937,8 @@ public class ApplicationNew {
     public void testReplaceStringMatchesAcrossLineEndingMismatch() throws Exception
     {
         // The file is CRLF; the oldString the caller sends is LF-only. A literal search never
-        // matches, but the line-ending-tolerant fallback locates it and the replacement is written
-        // with the file's own CRLF preserved on the untouched lines.
+        // matches, but the line-ending-tolerant fallback locates it, and the replacement's line
+        // breaks are written as the file's own CRLF.
         IFile file = createFile( "src/eol.txt", "one\r\ntwo\r\nthree\r\nfour\r\n" );
 
         EditResult result = service.replaceString( TEST_PROJECT_NAME, "src/eol.txt",
@@ -946,7 +946,7 @@ public class ApplicationNew {
 
         assertEquals( EditResult.EditStatus.APPLIED, result.status(),
                 () -> result.diagnostics().toString() );
-        assertEquals( "one\r\nTWO\nTHREE\r\nfour\r\n", ResourceUtilities.readFileContent( file ) );
+        assertEquals( "one\r\nTWO\r\nTHREE\r\nfour\r\n", ResourceUtilities.readFileContent( file ) );
     }
 
     @Test
@@ -1010,7 +1010,7 @@ public class ApplicationNew {
         assertEquals( EditResult.EditStatus.APPLIED, result.status(),
                 () -> result.diagnostics().toString() );
         // Only the real A/B/C block (starting at line 3) is rewritten; the leading A/X is untouched.
-        assertEquals( "A\r\nX\r\nA\nBEE\nCEE\r\nD\r\n", ResourceUtilities.readFileContent( file ) );
+        assertEquals( "A\r\nX\r\nA\r\nBEE\r\nCEE\r\nD\r\n", ResourceUtilities.readFileContent( file ) );
     }
 
     @Test
@@ -1026,7 +1026,7 @@ public class ApplicationNew {
 
         assertEquals( EditResult.EditStatus.APPLIED, result.status(),
                 () -> result.diagnostics().toString() );
-        assertEquals( "start\r\nFOO\nBAR\r\nmiddle\r\nFOO\nBAR\r\nend\r\n",
+        assertEquals( "start\r\nFOO\r\nBAR\r\nmiddle\r\nFOO\r\nBAR\r\nend\r\n",
                 ResourceUtilities.readFileContent( file ) );
     }
 
@@ -1046,6 +1046,77 @@ public class ApplicationNew {
                 () -> result.diagnostics().toString() );
         assertEquals( "head\nFOO\nBAR\nsep\nFOO\nBAR\ntail\n",
                 ResourceUtilities.readFileContent( file ) );
+    }
+
+    @Test
+    public void testReplaceStringMatchesOldStringEndingWithLineBreak() throws Exception
+    {
+        // An oldString that ends with a line break (LF, in a CRLF file) must match the line and its
+        // terminator. The trailing empty segment of the needle stands for that line break; it must
+        // not demand an empty line after the match.
+        IFile file = createFile( "src/trailing-eol.txt", "one\r\ntwo\r\nthree\r\n" );
+
+        EditResult result = service.replaceString( TEST_PROJECT_NAME, "src/trailing-eol.txt",
+                "two\n", "TWO\nextra\n", null, null, IResource.NULL_STAMP, Occurrence.UNIQUE, null, false );
+
+        assertEquals( EditResult.EditStatus.APPLIED, result.status(),
+                () -> result.diagnostics().toString() );
+        assertEquals( "one\r\nTWO\r\nextra\r\nthree\r\n", ResourceUtilities.readFileContent( file ) );
+    }
+
+    @Test
+    public void testReplaceStringFuzzyFindsAdjacentBlocksEndingWithLineBreak() throws Exception
+    {
+        // Two blocks that each end with their line break sit next to each other. The first match
+        // ends at the start of the second block, so the scan must resume there rather than skip
+        // a line, or Occurrence.ALL would rewrite only one of them.
+        IFile file = createFile( "src/adjacent.txt", "a\r\nb\r\na\r\nb\r\nc\r\n" );
+
+        EditResult result = service.replaceString( TEST_PROJECT_NAME, "src/adjacent.txt",
+                "a\nb\n", "X\n", null, null, IResource.NULL_STAMP, Occurrence.ALL, null, false );
+
+        assertEquals( EditResult.EditStatus.APPLIED, result.status(),
+                () -> result.diagnostics().toString() );
+        assertEquals( "X\r\nX\r\nc\r\n", ResourceUtilities.readFileContent( file ) );
+    }
+
+    @Test
+    public void testReplaceStringExactMatchWritesTheFilesLineDelimiter() throws Exception
+    {
+        // The oldString matches exactly (no line break in it), but newString adds one. In a CRLF
+        // file that line break is written as CRLF, so the file keeps one kind of line ending.
+        IFile file = createFile( "src/exact-crlf.txt", "one\r\ntwo\r\n" );
+
+        EditResult result = service.replaceString( TEST_PROJECT_NAME, "src/exact-crlf.txt",
+                "one", "one\nadded", null, null, IResource.NULL_STAMP, Occurrence.UNIQUE, null, false );
+
+        assertEquals( EditResult.EditStatus.APPLIED, result.status(),
+                () -> result.diagnostics().toString() );
+        assertEquals( "one\r\nadded\r\ntwo\r\n", ResourceUtilities.readFileContent( file ) );
+    }
+
+    @Test
+    public void testInsertIntoFileWritesTheFilesLineDelimiter() throws Exception
+    {
+        IFile file = createFile( "src/insert-crlf.txt", "one\r\ntwo\r\n" );
+
+        EditResult result = insertIntoFile( "src/insert-crlf.txt", "new\nlines", 2 );
+
+        assertEquals( EditResult.EditStatus.APPLIED, result.status(),
+                () -> result.diagnostics().toString() );
+        assertEquals( "one\r\nnew\r\nlines\r\ntwo\r\n", ResourceUtilities.readFileContent( file ) );
+    }
+
+    @Test
+    public void testReplaceLinesWritesTheFilesLineDelimiter() throws Exception
+    {
+        IFile file = createFile( "src/lines-crlf.txt", "one\r\ntwo\r\nthree\r\n" );
+
+        EditResult result = replaceLines( "src/lines-crlf.txt", "A\nB", 2, 2 );
+
+        assertEquals( EditResult.EditStatus.APPLIED, result.status(),
+                () -> result.diagnostics().toString() );
+        assertEquals( "one\r\nA\r\nB\r\nthree\r\n", ResourceUtilities.readFileContent( file ) );
     }
 
     @Test
