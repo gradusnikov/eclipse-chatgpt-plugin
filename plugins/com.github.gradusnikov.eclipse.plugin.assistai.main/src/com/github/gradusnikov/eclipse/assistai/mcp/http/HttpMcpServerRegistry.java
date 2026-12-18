@@ -1,6 +1,7 @@
 package com.github.gradusnikov.eclipse.assistai.mcp.http;
 
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -43,6 +44,16 @@ public class HttpMcpServerRegistry
      */
     private static String MODERN_ONLY_ENDPOINT = "/mcp2";
     
+    /**
+     * How long a session may be idle before it is dropped.
+     * <p>
+     * The SDK's default is 30 minutes, which is a lunch break: a client that only POSTs
+     * looks idle, and one that does not start a new session after the 404 it then gets
+     * stays broken until it is restarted. A day still clears out the sessions of clients
+     * that went away without closing theirs.
+     */
+    private static final Duration SESSION_SWEEP_INTERVAL = Duration.ofHours( 24 );
+
     private final HttpMcpServerPreferencesProvider httpServerPreferncesProvider;
     private final McpServerRepository mcpServerRepository;
     private final McpServerFactory mcpServerFactory;
@@ -174,7 +185,7 @@ public class HttpMcpServerRegistry
     {
         var transportProvider = HttpServletStreamableServerTransportProvider.builder()
                 .jsonMapper(jsonMapperSupplier.get())
-//                .keepAliveInterval(Duration.ofSeconds(10))
+                .sessionSweepInterval( SESSION_SWEEP_INTERVAL )
                 .mcpEndpoint(MCP_ENDPOINT + "/" + name )
                 .build();
         return transportProvider;
