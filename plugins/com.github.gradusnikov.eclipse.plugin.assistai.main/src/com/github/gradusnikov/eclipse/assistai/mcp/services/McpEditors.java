@@ -289,8 +289,8 @@ public class McpEditors
      */
     private static void reveal( IEditorPart editor, int line )
     {
-        ITextEditor textEditor = editor instanceof ITextEditor direct ? direct : editor.getAdapter( ITextEditor.class );
-        if ( textEditor == null || line <= 0 || textEditor.getDocumentProvider() == null )
+        // Only a text editor itself, as before: a multi-page editor is left on its page.
+        if ( !( editor instanceof ITextEditor textEditor ) || line <= 0 || textEditor.getDocumentProvider() == null )
         {
             return;
         }

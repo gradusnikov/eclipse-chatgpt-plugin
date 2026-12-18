@@ -361,6 +361,27 @@ public class CodeEditingService
         }
     }
 
+    /**
+     * Shows a file before a tool reads it, then refreshes its editor. With the default
+     * editor preferences this opens and activates the editor, as these tools always
+     * did; the other preferences apply as they do to edits.
+     */
+    private void showAndRefresh( IFile file )
+    {
+        sync.syncExec( () -> {
+            try
+            {
+                editors.show( file, 0 );
+            }
+            catch ( PartInitException e )
+            {
+                // Log but don't propagate, as before.
+                logger.error( e.getMessage(), e );
+            }
+            refreshEditor( file );
+        } );
+    }
+
     /** What an edit produced: the resulting version and how the IDE caught up. */
     record EditSynchronization( ResourceVersion version, WorkspaceSync workspaceState )
     {
@@ -463,8 +484,8 @@ public class CodeEditingService
 
             IFile file = (IFile) resource;
 
-            // Refresh the editor if the file is open. A diff changes nothing, so it opens none.
-            sync.syncExec( () -> refreshEditor( file ) );
+            // Show the file and refresh its editor, as before the editor preferences.
+            showAndRefresh( file );
 
             // Read the original file content
             String originalContent = ResourceUtilities.readFileContent( file );
@@ -2321,8 +2342,8 @@ public class CodeEditingService
 
             ICompilationUnit compilationUnit = (ICompilationUnit) javaElement;
 
-            // Refresh the editor if the file is open; the edit below shows the file.
-            sync.syncExec( () -> refreshEditor( file ) );
+            // Show the file and refresh its editor, as before the editor preferences.
+            showAndRefresh( file );
 
             // Get the original imports for comparison
             String originalSource = compilationUnit.getSource();
@@ -5012,19 +5033,24 @@ public class CodeEditingService
     private EditorReveal describeReveal( IFile file, ContentRange range, List<Diagnostic> diagnostics )
     {
         AtomicBoolean shown = new AtomicBoolean( false );
+        // Under a policy that opens editors, opened keeps its earlier meaning - an
+        // editor was asked for - so the default changes nothing. Only-if-already-open
+        // reports exactly whether an editor shows the change.
+        boolean opensEditors = editors.settings().policy() != McpEditorPolicy.ONLY_IF_ALREADY_OPEN;
         try
         {
             // The only place an edit opens an editor, and only as the editor
-            // preferences allow; opened reports whether an editor shows the change.
+            // preferences allow.
             sync.syncExec( () -> {
                 try
                 {
-                    shown.set( editors.show( file, range.startLine() ).visible() );
+                    shown.set( editors.show( file, range.startLine() ).visible() || opensEditors );
                 }
                 catch ( PartInitException e )
                 {
                     // As before: a file no editor can open is not a failed edit.
                     logger.error( e.getMessage(), e );
+                    shown.set( opensEditors );
                 }
             } );
         }

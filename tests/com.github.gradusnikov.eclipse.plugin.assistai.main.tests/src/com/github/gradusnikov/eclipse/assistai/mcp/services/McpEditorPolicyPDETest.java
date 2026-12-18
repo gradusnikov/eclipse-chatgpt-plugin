@@ -237,6 +237,42 @@ public class McpEditorPolicyPDETest
         assertEquals( 4, openEditorCount() );
     }
 
+    @Test
+    public void byDefaultGenerateCodeDiffOpensAndActivatesTheFile() throws Exception
+    {
+        IFile file = createFile( "a.txt" );
+
+        String diff = service.generateCodeDiff( projectName, "a.txt", "changed\nline 2\n", 3 );
+
+        assertTrue( diff.contains( "+changed" ) );
+        IEditorPart editor = editorOf( file );
+        assertNotNull( editor, "the Chat view's diff shows the file, as it always did" );
+        assertSame( editor, ui( () -> page().getActiveEditor() ) );
+    }
+
+    @Test
+    public void byDefaultOrganizeImportsOpensTheFileEvenWhenNothingChanges() throws Exception
+    {
+        IFile file = createFile( "src/Clean.java", "public class Clean {}\n" );
+
+        EditResult result = service.organizeImports( projectName, "src/Clean.java" );
+
+        assertTrue( result.edits().isEmpty() );
+        assertTrue( result.editorReveal().opened() );
+        assertNotNull( editorOf( file ) );
+    }
+
+    @Test
+    public void onlyIfAlreadyOpenAppliesToGenerateCodeDiff() throws Exception
+    {
+        setPolicy( McpEditorPolicy.ONLY_IF_ALREADY_OPEN );
+        IFile file = createFile( "a.txt" );
+
+        service.generateCodeDiff( projectName, "a.txt", "changed\nline 2\n", 3 );
+
+        assertNull( editorOf( file ) );
+    }
+
     // ---- ONLY_IF_ALREADY_OPEN --------------------------------------------
 
     @Test
