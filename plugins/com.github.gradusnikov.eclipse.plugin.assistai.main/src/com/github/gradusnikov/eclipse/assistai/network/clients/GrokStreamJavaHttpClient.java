@@ -275,7 +275,7 @@ public class GrokStreamJavaHttpClient extends AbstractLanguageModelClient
                 .uri(URI.create(model.apiUrl()))
                 .timeout(model.requestTimeout())
                 .version(HttpClient.Version.HTTP_1_1)
-                .header("Authorization", "Bearer " + model.apiKey())
+                .headers(LanguageModelHttp.authorization(model.apiUrl(), model.apiKey()))
                 .header("Content-Type", "application/json")
                 .header("Accept", "text/event-stream")
                 .POST(HttpRequest.BodyPublishers.ofString(requestBody))
@@ -290,7 +290,7 @@ public class GrokStreamJavaHttpClient extends AbstractLanguageModelClient
                 shouldRetry = false;
 
                 try {
-                    HttpResponse<InputStream> response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
+                    HttpResponse<InputStream> response = LanguageModelHttp.send(client, request, HttpResponse.BodyHandlers.ofInputStream(), isCancelled, logger);
                     if (response.statusCode() == 429) {
                         String retryAfter = response.headers().firstValue("retry-after").orElse("60");
                         int waitSeconds = Integer.parseInt(retryAfter);

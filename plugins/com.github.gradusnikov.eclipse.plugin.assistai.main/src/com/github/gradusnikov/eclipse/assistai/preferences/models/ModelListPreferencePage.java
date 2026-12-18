@@ -41,6 +41,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.gradusnikov.eclipse.assistai.Activator;
 import com.github.gradusnikov.eclipse.assistai.models.ModelApiDescriptor;
+import com.github.gradusnikov.eclipse.assistai.network.clients.LanguageModelHttp;
 import com.github.gradusnikov.eclipse.assistai.models.ToolResponseFormat;
 
 
@@ -299,7 +300,7 @@ public class ModelListPreferencePage extends PreferencePage implements IWorkbenc
                         .GET();
                 if ( !key.isEmpty() )
                 {
-                    requestBuilder.header( "Authorization", "Bearer " + key );
+                    requestBuilder.headers( LanguageModelHttp.authorization( url, key ) );
                 }
                 HttpResponse<String> response = client.send( requestBuilder.build(),
                         HttpResponse.BodyHandlers.ofString() );

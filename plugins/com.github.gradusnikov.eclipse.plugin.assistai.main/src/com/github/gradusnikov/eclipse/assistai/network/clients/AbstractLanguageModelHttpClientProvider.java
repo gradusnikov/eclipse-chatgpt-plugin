@@ -52,7 +52,7 @@ public abstract class AbstractLanguageModelHttpClientProvider
             case String s when s.contains("anthropic") -> anthropicClientProvider;
             case String s when s.contains("deepseek")  -> deepseekClientProvider;
             case String s when s.contains("googleapis") -> geminiClientProvider;
-            case String s when s.contains("/v1/responses") -> openaiResponsesClientProvider;
+            case String s when s.contains("/v1/responses") || s.contains("/openai/responses") -> openaiResponsesClientProvider;
             case String s when s.contains("api.x.ai/v1/chat/completions") -> grokClientProvider;
             default -> openaiClientProvider; 
         };

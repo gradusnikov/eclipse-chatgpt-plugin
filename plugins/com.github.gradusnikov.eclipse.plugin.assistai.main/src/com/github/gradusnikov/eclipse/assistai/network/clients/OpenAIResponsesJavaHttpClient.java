@@ -343,7 +343,7 @@ public class OpenAIResponsesJavaHttpClient extends AbstractLanguageModelClient
                     .uri(URI.create(model.apiUrl()))
                     .timeout(model.requestTimeout())
                     .version(HttpClient.Version.HTTP_1_1)
-                    .header("Authorization", "Bearer " + model.apiKey())
+                    .headers(LanguageModelHttp.authorization(model.apiUrl(), model.apiKey()))
                     .header("Accept", "text/event-stream")
                     .header("Content-Type", "application/json")
                     .POST(HttpRequest.BodyPublishers.ofString(requestBody))
@@ -352,7 +352,7 @@ public class OpenAIResponsesJavaHttpClient extends AbstractLanguageModelClient
             logger.info("Sending request to OpenAI Responses API.\n\n" + requestBody);
             
             try {
-                HttpResponse<Stream<String>> response = client.send( request, HttpResponse.BodyHandlers.ofLines());
+                HttpResponse<Stream<String>> response = LanguageModelHttp.send(client, request, HttpResponse.BodyHandlers.ofLines(), isCancelled, logger);
                 
                 if (response.statusCode() != 200) 
                 {

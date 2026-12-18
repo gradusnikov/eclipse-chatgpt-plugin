@@ -416,7 +416,7 @@ public class GeminiStreamJavaHttpClient extends AbstractLanguageModelClient
             try
             {
                 // Use ofLines() for line-by-line processing of the streaming response
-                HttpResponse<Stream<String>> response = client.send(request, HttpResponse.BodyHandlers.ofLines());
+                HttpResponse<Stream<String>> response = LanguageModelHttp.send(client, request, HttpResponse.BodyHandlers.ofLines(), isCancelled, logger);
 
                 if (response.statusCode() != 200)
                 {

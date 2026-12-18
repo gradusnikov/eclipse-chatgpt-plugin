@@ -319,7 +319,7 @@ public class AnthropicStreamJavaHttpClient extends AbstractLanguageModelClient
 	            
 	            try 
 	            {
-	                HttpResponse<InputStream> response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
+	                HttpResponse<InputStream> response = LanguageModelHttp.send(client, request, HttpResponse.BodyHandlers.ofInputStream(), isCancelled, logger);
 	
 	                // Handle rate limit errors (429)
 	                if (response.statusCode() == 429) 

@@ -2,6 +2,7 @@
 package com.github.gradusnikov.eclipse.assistai.network.clients;
 
 import java.io.BufferedReader;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.URI;
@@ -340,7 +341,7 @@ public class DeepSeekStreamJavaHttpClient extends AbstractLanguageModelClient
             HttpRequest request = HttpRequest.newBuilder().uri(URI.create(model.apiUrl()))
                     .timeout(model.requestTimeout())
                     .version(HttpClient.Version.HTTP_1_1)
-                    .header("Authorization", "Bearer " + model.apiKey())
+                    .headers(LanguageModelHttp.authorization(model.apiUrl(), model.apiKey()))
                     .header("Content-Type", "application/json")
                     .header("Accept", "text/event-stream")
                     .POST(HttpRequest.BodyPublishers.ofString(requestBody))
@@ -350,13 +351,12 @@ public class DeepSeekStreamJavaHttpClient extends AbstractLanguageModelClient
 
             try
             {
-                HttpResponse<InputStream> response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
+                HttpResponse<InputStream> response = LanguageModelHttp.send(client, request, HttpResponse.BodyHandlers.ofInputStream(), isCancelled, logger);
 
                 if (response.statusCode() != 200)
                 {
                     String responseBody = new String(response.body().readAllBytes(), StandardCharsets.UTF_8);
-                    logger.error("Request failed with status code: " + response.statusCode() + " and response body: " + responseBody);
-                    return;
+                    throw new IOException("Request failed with status code: " + response.statusCode() + " and response body: " + responseBody);
                 }
                 
                 try (var inputStream = response.body();

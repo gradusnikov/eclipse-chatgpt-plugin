@@ -1,6 +1,7 @@
 package com.github.gradusnikov.eclipse.assistai.network.clients;
 
 import java.io.BufferedReader;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.URI;
@@ -253,18 +254,18 @@ public class OpenAIStreamJavaHttpClient extends AbstractLanguageModelClient {
 			String requestBody = getRequestBody(prompt, model);
 			HttpRequest request = HttpRequest.newBuilder().uri(URI.create(model.apiUrl()))
 					.timeout(model.requestTimeout()).version(HttpClient.Version.HTTP_1_1)
-					.header("Authorization", "Bearer " + model.apiKey()).header("Accept", "text/event-stream")
+					.headers(LanguageModelHttp.authorization(model.apiUrl(), model.apiKey())).header("Accept", "text/event-stream")
 					.header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(requestBody))
 					.build();
 
 			logger.info("Sending request to ChatGPT.");
 
 			try {
-				HttpResponse<InputStream> response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
+				HttpResponse<InputStream> response = LanguageModelHttp.send(client, request, HttpResponse.BodyHandlers.ofInputStream(), isCancelled, logger);
 
 				if (response.statusCode() != 200) {
-					logger.error("Request failed with status code: " + response.statusCode() + " and response body: "
-							+ new String(response.body().readAllBytes()));
+					throw new IOException("Request failed with status code: " + response.statusCode() + " and response body: "
+							+ new String(response.body().readAllBytes(), StandardCharsets.UTF_8));
 				}
 				try (var inputStream = response.body();
 						var inputStreamReader = new InputStreamReader(inputStream, StandardCharsets.UTF_8);
