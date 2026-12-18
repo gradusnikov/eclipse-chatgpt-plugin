@@ -254,61 +254,7 @@ public class CodeAnalysisService
                         IResource.DEPTH_INFINITE );
             }
 
-            List<IMarker> matched = new ArrayList<>();
-            int errors = 0;
-            int warnings = 0;
-            int infos = 0;
-
-            for ( IMarker marker : markers )
-            {
-                Integer value = (Integer) marker.getAttribute( IMarker.SEVERITY );
-                if ( severityFilter != -1 && ( value == null || value.intValue() != severityFilter ) )
-                {
-                    continue;
-                }
-                matched.add( marker );
-                switch ( value == null ? -1 : value.intValue() )
-                {
-                    case IMarker.SEVERITY_ERROR -> errors++;
-                    case IMarker.SEVERITY_WARNING -> warnings++;
-                    case IMarker.SEVERITY_INFO -> infos++;
-                    default -> { /* unknown severity is counted only in the total */ }
-                }
-            }
-
-            // Errors first: a caller reading a truncated list should see what blocks a
-            // build before it sees style warnings.
-            matched.sort( ( first, second ) -> Integer.compare(
-                    severityOf( second ), severityOf( first ) ) );
-
-            int total = matched.size();
-            boolean truncated = total > limit;
-            List<IMarker> listed = truncated ? matched.subList( 0, limit ) : matched;
-
-            // Linked, so files keep the errors-first order the sort established.
-            Map<IResource, List<CompilationProblemsResponse.Problem>> byResource = new LinkedHashMap<>();
-            for ( IMarker marker : listed )
-            {
-                byResource.computeIfAbsent( marker.getResource(), ignored -> new ArrayList<>() )
-                          .add( toProblem( marker ) );
-            }
-
-            List<CompilationProblemsResponse.FileProblems> files = new ArrayList<>();
-            for ( Map.Entry<IResource, List<CompilationProblemsResponse.Problem>> entry : byResource.entrySet() )
-            {
-                IResource resource = entry.getKey();
-                files.add( new CompilationProblemsResponse.FileProblems(
-                        resource.getProject() == null ? null : resource.getProject().getName(),
-                        resource.getProjectRelativePath().toString(),
-                        entry.getValue() ) );
-            }
-
-            String summary = truncated
-                    ? "Showing " + limit + " of " + total + " problems found."
-                    : "Found " + total + " problems.";
-
-            return new CompilationProblemsResponse( scope, total, errors, warnings, infos, files, truncated,
-                    summary );
+            return describeProblems( scope, markers, severityFilter, limit );
         }
         catch ( CoreException e )
         {
@@ -317,17 +263,88 @@ public class CodeAnalysisService
         }
     }
 
-    private static int severityOf( IMarker marker )
+    /**
+     * Reports the markers that can be read and counts the ones that cannot.
+     * <p>
+     * A marker found a moment ago may be gone when it is read, because a build replaces
+     * them, and reading it then throws. One such marker must not cost the caller the report
+     * on all the others.
+     */
+    CompilationProblemsResponse describeProblems( String scope, IMarker[] markers, int severityFilter, int limit )
     {
-        try
+        record Readable( IMarker marker, int severity )
         {
-            Integer value = (Integer) marker.getAttribute( IMarker.SEVERITY );
-            return value == null ? -1 : value.intValue();
         }
-        catch ( CoreException e )
+
+        List<Readable> matched = new ArrayList<>();
+        int skipped = 0;
+        for ( IMarker marker : markers )
         {
-            return -1;
+            try
+            {
+                Integer value = (Integer) marker.getAttribute( IMarker.SEVERITY );
+                int severity = value == null ? -1 : value.intValue();
+                if ( severityFilter == -1 || severity == severityFilter )
+                {
+                    matched.add( new Readable( marker, severity ) );
+                }
+            }
+            catch ( CoreException | IllegalStateException e )
+            {
+                skipped++;
+            }
         }
+
+        // Errors first: a caller reading a truncated list should see what blocks a
+        // build before it sees style warnings.
+        matched.sort( ( first, second ) -> Integer.compare( second.severity(), first.severity() ) );
+
+        // Linked, so files keep the errors-first order the sort established.
+        Map<IResource, List<CompilationProblemsResponse.Problem>> byResource = new LinkedHashMap<>();
+        List<Readable> unreadable = new ArrayList<>();
+        int listed = 0;
+        for ( Readable readable : matched )
+        {
+            if ( listed == limit )
+            {
+                break;
+            }
+            try
+            {
+                CompilationProblemsResponse.Problem problem = toProblem( readable.marker() );
+                byResource.computeIfAbsent( readable.marker().getResource(), ignored -> new ArrayList<>() ).add( problem );
+                listed++;
+            }
+            catch ( CoreException | IllegalStateException e )
+            {
+                unreadable.add( readable );
+            }
+        }
+        matched.removeAll( unreadable );
+        skipped += unreadable.size();
+
+        List<CompilationProblemsResponse.FileProblems> files = new ArrayList<>();
+        for ( Map.Entry<IResource, List<CompilationProblemsResponse.Problem>> entry : byResource.entrySet() )
+        {
+            IResource resource = entry.getKey();
+            files.add( new CompilationProblemsResponse.FileProblems(
+                    resource.getProject() == null ? null : resource.getProject().getName(),
+                    resource.getProjectRelativePath().toString(),
+                    entry.getValue() ) );
+        }
+
+        int total = matched.size();
+        boolean truncated = total > limit;
+        String summary = ( truncated
+                ? "Showing " + limit + " of " + total + " problems found."
+                : "Found " + total + " problems." )
+                + ( skipped == 0 ? "" : " " + skipped + " marker(s) could not be read and are not counted." );
+
+        return new CompilationProblemsResponse( scope, total,
+                (int) matched.stream().filter( readable -> readable.severity() == IMarker.SEVERITY_ERROR ).count(),
+                (int) matched.stream().filter( readable -> readable.severity() == IMarker.SEVERITY_WARNING ).count(),
+                (int) matched.stream().filter( readable -> readable.severity() == IMarker.SEVERITY_INFO ).count(),
+                files, truncated, skipped, summary );
     }
 
     /** Converts one marker, resolving its context snippet and quick fixes. */

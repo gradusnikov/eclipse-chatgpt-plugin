@@ -200,6 +200,7 @@ External agents don't know what you're looking at in Eclipse -- unless they ask.
 | undoEdit | Restores a file from its backup (undo last edit) |
 | createDirectories | Creates a directory structure recursively |
 | renameFile | Renames a file in a project |
+| deleteDirectory | Delete a folder, with its contents only when asked to; files stay in Local History |
 | deleteFile | Deletes a file from a project |
 | replaceFileContent | Replaces the entire content of a file |
 | deleteLinesInFile | Deletes a range of lines (1-based indexing) |

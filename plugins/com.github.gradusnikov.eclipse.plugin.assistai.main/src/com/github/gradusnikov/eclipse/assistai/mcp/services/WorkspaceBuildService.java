@@ -40,6 +40,7 @@ import com.github.gradusnikov.eclipse.assistai.mcp.results.Diagnostic;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.DiagnosticCode;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.WorkspaceBuildResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.WorkspaceBuildResponse.BuildKind;
+import com.github.gradusnikov.eclipse.assistai.mcp.results.WorkspaceBuildResponse.HotCodeReplaceOutcome;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.WorkspaceBuildResponse.Phase;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.WorkspaceBuildResponse.Status;
 
@@ -94,6 +95,8 @@ public class WorkspaceBuildService
         Status status = Status.FAILED;
         CompilationProblemsResponse problems = null;
         final List<Diagnostic> diagnostics = new ArrayList<>();
+        final HotCodeReplaceWatch hotCodeReplace = HotCodeReplaceWatch.start();
+        List<HotCodeReplaceOutcome> replaced = List.of();
         try
         {
             kind = kindSupplier.get();
@@ -155,6 +158,8 @@ public class WorkspaceBuildService
             {
                 Job.getJobManager().endRule( rule );
             }
+            // Outside the rule: the replace runs in a job of its own and may need the workspace.
+            replaced = hotCodeReplace.await( monitor );
         }
         catch ( OperationCanceledException e )
         {
@@ -173,15 +178,18 @@ public class WorkspaceBuildService
         }
         finally
         {
+            hotCodeReplace.close();
             monitor.done();
         }
         final long duration = TimeUnit.NANOSECONDS.toMillis( System.nanoTime() - started );
         final String what = kind == BuildKind.CLEAN ? "Clean and build of " + describe( scope ) : "Workspace build";
         final String summary = what + " " + status + " after " + duration + "ms (" + phase + ")."
                 + ( problems == null ? " No post-build problem snapshot is available."
-                        : " " + problems.errorCount() + " errors, " + problems.warningCount() + " warnings." );
+                        : " " + problems.errorCount() + " errors, " + problems.warningCount() + " warnings." )
+                + replaced.stream().map( outcome -> " Hot code replace in '" + outcome.launchName() + "': " + outcome.status() + "." )
+                        .collect( Collectors.joining() );
         return new WorkspaceBuildResponse( status, kind, scope, refresh, completed, phase, duration,
-                problems, List.copyOf( diagnostics ), summary );
+                problems, replaced, List.copyOf( diagnostics ), summary );
     }
 
     private static BuildKind parseBuildKind( final String buildKind )
@@ -335,7 +343,7 @@ public class WorkspaceBuildService
             };
             if ( i < limit )
             {
-                final Object problemId = marker.isSubtypeOf( IJavaModelMarker.JAVA_MODEL_PROBLEM_MARKER )
+                final Object problemId = marker.exists() && marker.isSubtypeOf( IJavaModelMarker.JAVA_MODEL_PROBLEM_MARKER )
                         ? marker.getAttribute( IJavaModelMarker.ID ) : null;
                 final Problem problem = new Problem( severity, marker.getAttribute( IMarker.LINE_NUMBER, -1 ),
                         marker.getAttribute( IMarker.MESSAGE, "No message provided" ), marker.getId(),
@@ -352,7 +360,7 @@ public class WorkspaceBuildService
         }
         final String scope = projects == null ? "Scope: All Projects" : "Scope: Projects " + names( projects );
         return new CompilationProblemsResponse( scope, markers.length, errors, warnings, infos,
-                List.copyOf( files ), markers.length > limit,
+                List.copyOf( files ), markers.length > limit, 0,
                 "Showing " + Math.min( limit, markers.length ) + " of " + markers.length + " post-build problems." );
     }
 }

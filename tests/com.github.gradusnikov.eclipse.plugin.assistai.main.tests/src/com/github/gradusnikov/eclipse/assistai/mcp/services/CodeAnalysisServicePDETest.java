@@ -687,4 +687,34 @@ public class CodeAnalysisServicePDETest {
         return file;
     }
 
+    /** A marker a build deleted between being found and being read: every read throws. */
+    private static IMarker deletedMarker() {
+        return (IMarker) java.lang.reflect.Proxy.newProxyInstance(CodeAnalysisServicePDETest.class.getClassLoader(),
+                new Class<?>[] { IMarker.class }, (proxy, method, args) -> switch (method.getName()) {
+                    case "hashCode" -> System.identityHashCode(proxy);
+                    case "equals" -> proxy == args[0];
+                    case "getAttribute" -> throw new CoreException(org.eclipse.core.runtime.Status.error("Marker not found"));
+                    default -> throw new IllegalStateException("Marker not found");
+                });
+    }
+
+    @Test
+    public void testOneUnreadableMarkerDoesNotCostTheReport() throws Exception {
+        IMarker error = project.createMarker(IMarker.PROBLEM);
+        error.setAttribute(IMarker.SEVERITY, IMarker.SEVERITY_ERROR);
+        error.setAttribute(IMarker.MESSAGE, "a readable problem");
+        IMarker warning = project.createMarker(IMarker.PROBLEM);
+        warning.setAttribute(IMarker.SEVERITY, IMarker.SEVERITY_WARNING);
+
+        var report = service.describeProblems("scope", new IMarker[] { warning, deletedMarker(), error }, -1, 50);
+
+        assertEquals(2, report.totalProblems());
+        assertEquals(1, report.errorCount());
+        assertEquals(1, report.warningCount());
+        assertEquals(1, report.skippedMarkers());
+        assertEquals("a readable problem", report.files().get(0).problems().get(0).message(), "errors come first");
+        assertTrue(report.summaryText().contains("1 marker(s) could not be read"), report.summaryText());
+        assertEquals(0, service.describeProblems("scope", new IMarker[] { error }, -1, 50).skippedMarkers());
+        assertTrue(service.describeProblems("scope", new IMarker[] { error, warning }, -1, 1).truncated());
+    }
 }

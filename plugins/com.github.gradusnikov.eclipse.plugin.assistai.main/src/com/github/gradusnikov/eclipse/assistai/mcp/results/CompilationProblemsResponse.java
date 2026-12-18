@@ -12,6 +12,10 @@ import java.util.List;
  * <p>
  * Counts are of the problems that passed the severity filter, before any truncation,
  * so "are there errors?" is answerable even when the listing was cut short.
+ *
+ * @param skippedMarkers markers that could not be read and are in no count - usually because
+ *            they were deleted while the report was made, as a build does. Ask again for
+ *            a settled answer
  */
 public record CompilationProblemsResponse(
     String scope,
@@ -21,6 +25,7 @@ public record CompilationProblemsResponse(
     int infoCount,
     List<FileProblems> files,
     boolean truncated,
+    int skippedMarkers,
     String summaryText
 )
 {

@@ -363,6 +363,15 @@ public class EclipseCodeEditingMcpServer
         return codeEditingService.organizeImportsInPackage(projectName, packageName);
     }
 
+    @Tool(name="deleteDirectory", confirm="Delete folder {directoryPath} from project {projectName} (with its contents: {recursive})?", description="Deletes a folder from a project. An empty folder is deleted as is; one that is not empty is REJECTED, saying how much it contains, unless recursive=true. Deleted files stay recoverable from Eclipse's Local History. affectedResources lists the folder and up to 100 of the deleted files, and unifiedDiff gives the total. The project itself, a folder that is or contains a Git repository, and a folder that contains another workspace project are never deleted.", type="object", outputType=EditResult.class)
+    public EditResult deleteDirectory(
+        @ToolParam(name="projectName", description="The name of the project containing the folder", required=true) String projectName,
+        @ToolParam(name="directoryPath", description="The path to the folder relative to the project root. Do not include project name!", required=true) String directoryPath,
+        @ToolParam(name="recursive", type="boolean", description="If true, deletes the folder with everything in it. Default: false, which deletes only an empty folder", required=false) String recursive)
+    {
+        return codeEditingService.deleteDirectory(projectName, directoryPath, Boolean.parseBoolean(recursive));
+    }
+
     @Tool(name="deleteFile", confirm="Delete {filePath} from project {projectName}?", description="Deletes a file from the specified project. The content stays recoverable from Eclipse's Local History, and undoHistoryTimestamp in the result identifies the state holding it.", type="object", outputType=EditResult.class)
     public EditResult deleteFile(
         @ToolParam(name="projectName", description="The name of the project containing the file", required=true) String projectName,

@@ -1290,4 +1290,91 @@ public class ApplicationNew {
         
         return file;
     }
+
+    // ---- deleteDirectory --------------------------------------------------
+
+    private EditResult deleteDirectory(String path, boolean recursive) {
+        return service.deleteDirectory(TEST_PROJECT_NAME, path, recursive);
+    }
+
+    private IFolder folder(String path) throws CoreException {
+        IFolder folder = project.getFolder(new Path(path));
+        if (!folder.getParent().exists()) {
+            folder(path.substring(0, path.lastIndexOf('/')));
+        }
+        if (!folder.exists()) {
+            folder.create(true, true, monitor);
+        }
+        return folder;
+    }
+
+    private static void assertRefused(EditResult result, String reason) {
+        assertEquals(EditResult.EditStatus.REJECTED, result.status());
+        assertEquals(DiagnosticCode.VALIDATION_ERROR, result.diagnostics().get(0).code());
+        assertTrue(result.diagnostics().get(0).message().contains(reason), result.diagnostics().get(0).message());
+    }
+
+    @Test
+    public void testDeleteDirectory_emptyFolder() throws Exception {
+        IFolder empty = folder("src/empty");
+
+        EditResult result = deleteDirectory("/src/empty/", false);
+
+        assertEquals(EditResult.EditStatus.APPLIED, result.status());
+        assertEquals("src/empty", result.filePath());
+        assertFalse(empty.exists());
+    }
+
+    @Test
+    public void testDeleteDirectory_contentNeedsRecursiveAndStaysInLocalHistory() throws Exception {
+        IFolder generated = folder("src/generated/deep");
+        IFile file = createFile("src/generated/deep/A.txt", "precious");
+        // Written behind Eclipse's back, as a generator does: it has to be counted too.
+        java.nio.file.Files.writeString(generated.getLocation().toPath().resolve("B.txt"), "new");
+
+        assertRefused(deleteDirectory("src/generated", false), "2 file(s) and 1 folder(s)");
+        assertTrue(file.exists());
+
+        EditResult result = deleteDirectory("src/generated", true);
+
+        assertEquals(EditResult.EditStatus.APPLIED, result.status());
+        assertFalse(project.getFolder("src/generated").exists());
+        assertFalse(java.nio.file.Files.exists(generated.getLocation().toPath()));
+        assertEquals(3, result.affectedResources().size(), "the folder and both files");
+        assertTrue(result.unifiedDiff().contains("2 file(s) deleted"), result.unifiedDiff());
+        assertEquals("precious", new String(file.getHistory(monitor)[0].getContents().readAllBytes()));
+    }
+
+    @Test
+    public void testDeleteDirectory_refusesWhatIsNotAFolderOfTheProject() throws Exception {
+        for (String path : new String[] { "", "/", ".", "src/..", "..", "../other" }) {
+            assertRefused(deleteDirectory(path, true), "is not a folder inside the project");
+        }
+        assertTrue(project.exists());
+        assertThrows(RuntimeException.class, () -> deleteDirectory("src/missing", true));
+    }
+
+    @Test
+    public void testDeleteDirectory_refusesGitRepositories() throws Exception {
+        folder("vendor/lib/.git");
+
+        assertRefused(deleteDirectory("vendor", true), "Git repository");
+        assertRefused(deleteDirectory("vendor/lib/.git", true), "Git repository");
+        assertTrue(project.getFolder("vendor/lib/.git").exists());
+    }
+
+    @Test
+    public void testDeleteDirectory_refusesAFolderHoldingAnotherProject() throws Exception {
+        IFolder modules = folder("modules");
+        IProject nested = project.getWorkspace().getRoot().getProject("NestedInDeleteDirectoryTest");
+        var description = project.getWorkspace().newProjectDescription(nested.getName());
+        description.setLocation(modules.getLocation().append("nested"));
+        nested.create(description, monitor);
+        try {
+            assertRefused(deleteDirectory("modules", true), nested.getName());
+            assertTrue(modules.exists());
+        } finally {
+            nested.delete(true, true, monitor);
+        }
+    }
 }

@@ -648,6 +648,7 @@ public class EclipseIntegrationsMcpServer
                     + "SUCCESS means the build finished without error markers; COMPLETED_WITH_ERRORS means builders finished but errors remain. "
                     + "FAILED and CANCELLED are not success. buildCompleted records whether the build itself returned normally; phase identifies where the call stopped. "
                     + "problems is a post-build snapshot with total error/warning counts and bounded, errors-first details, or null when unavailable. "
+                    + "hotCodeReplace says, for each debug session running a class the build changed, whether the VM took the new code; Eclipse's own dialog about it is not shown. "
                     + "Use getCompilationErrors for source context and quick fixes. "
                     + "If this call hands back an operationId, the build is still running: poll getOperationStatus for completion and its structured result, "
                     + "or use cancelOperation to request cancellation." )

@@ -31,6 +31,7 @@ import org.eclipse.core.resources.IFileState;
 import org.eclipse.core.resources.IFolder;
 import org.eclipse.core.resources.IProject;
 import org.eclipse.core.resources.IResource;
+import org.eclipse.core.resources.IResourceVisitor;
 import org.eclipse.core.resources.IWorkspaceRoot;
 import org.eclipse.core.resources.ResourcesPlugin;
 import org.eclipse.core.runtime.CoreException;
@@ -77,6 +78,7 @@ import org.eclipse.jface.text.Document;
 import org.eclipse.jface.text.FindReplaceDocumentAdapter;
 import org.eclipse.jface.text.IDocument;
 import org.eclipse.jface.text.TextUtilities;
+import org.eclipse.jgit.lib.Constants;
 import org.eclipse.ltk.core.refactoring.Change;
 import org.eclipse.ltk.core.refactoring.CompositeChange;
 import org.eclipse.swt.SWT;
@@ -3077,6 +3079,142 @@ public class CodeEditingService
         {
             return internalFailure( file, e );
         }
+    }
+
+    /** How many deleted files {@link #deleteDirectory} lists one by one; the count is always given. */
+    static final int MAX_LISTED_DELETIONS = 100;
+
+    /**
+     * Deletes a folder of a project.
+     * <p>
+     * A folder that is not empty is refused unless the caller asks for its content to go
+     * too. The files then stay recoverable from Local History, like one deleted by
+     * {@link #deleteFile}. What this never deletes is a whole project, a Git repository, or
+     * another project kept inside the folder.
+     *
+     * @param recursive whether to delete a folder that is not empty, with everything in it
+     */
+    public EditResult deleteDirectory( String projectName, String directoryPath, boolean recursive )
+    {
+        Objects.requireNonNull( projectName );
+        Objects.requireNonNull( directoryPath );
+
+        IProject project = ResourcesPlugin.getWorkspace().getRoot().getProject( projectName );
+        if ( !project.exists() )
+        {
+            throw new RuntimeException( "Error: Project '" + projectName + "' does not exist." );
+        }
+        if ( !project.isOpen() )
+        {
+            throw new RuntimeException( "Error: Project '" + projectName + "' is closed." );
+        }
+        // Resolved against the project first, which settles every "." and ".." in the path.
+        IPath fullPath = project.getFullPath().append( directoryPath.trim().replace( '\\', '/' ) ).removeTrailingSeparator();
+        IPath path = fullPath.removeFirstSegments( 1 ).makeRelative();
+        if ( !project.getFullPath().isPrefixOf( fullPath ) || path.segmentCount() == 0 )
+        {
+            return refuseDeletion( project, "'" + directoryPath + "' is not a folder inside the project. Use deleteProject to delete a project." );
+        }
+        IFolder folder = project.getFolder( path );
+
+        try
+        {
+            // Files written outside Eclipse are deleted with the folder, so they have to count.
+            folder.refreshLocal( IResource.DEPTH_INFINITE, null );
+            if ( !folder.exists() )
+            {
+                throw new RuntimeException( "Error: Folder '" + directoryPath + "' does not exist in project '" + projectName + "'." );
+            }
+
+            List<IFile> files = new ArrayList<>();
+            List<IResource> folders = new ArrayList<>();
+            boolean[] repository = { Arrays.asList( path.segments() ).contains( Constants.DOT_GIT ) };
+            folder.accept( (IResourceVisitor) member -> {
+                repository[0] |= Constants.DOT_GIT.equals( member.getName() );
+                if ( member instanceof IFile file )
+                {
+                    files.add( file );
+                }
+                else if ( !member.equals( folder ) )
+                {
+                    folders.add( member );
+                }
+                return !repository[0];
+            }, IResource.DEPTH_INFINITE, IContainer.INCLUDE_TEAM_PRIVATE_MEMBERS | IContainer.INCLUDE_HIDDEN );
+
+            if ( repository[0] )
+            {
+                return refuseDeletion( folder, "'" + path + "' is or contains a Git repository (.git), which is not deleted." );
+            }
+            Optional<IProject> nested = folder.isLinked() || folder.getLocation() == null ? Optional.empty()
+                    : Arrays.stream( ResourcesPlugin.getWorkspace().getRoot().getProjects() )
+                            .filter( other -> !other.equals( project ) && other.getLocation() != null )
+                            .filter( other -> folder.getLocation().isPrefixOf( other.getLocation() ) ).findFirst();
+            if ( nested.isPresent() )
+            {
+                return refuseDeletion( folder, "'" + path + "' contains the project '" + nested.get().getName() + "'. Delete that project first." );
+            }
+            if ( !recursive && !( files.isEmpty() && folders.isEmpty() ) )
+            {
+                return refuseDeletion( folder, "'" + path + "' is not empty: it contains " + files.size() + " file(s) and " + folders.size()
+                        + " folder(s). Pass recursive=true to delete them as well." );
+            }
+            aiIgnoreService.assertAccessAllowed( folder );
+            files.forEach( aiIgnoreService::assertAccessAllowed );
+            IStatus writable = WriteAccessValidator.ensureWritable( files );
+            if ( !writable.isOK() )
+            {
+                return EditResult.rejected( folder, ResourceVersion.of( folder ), Diagnostic.fatal(
+                        DiagnosticCode.READ_ONLY_RESOURCE, writable.getMessage() ) );
+            }
+
+            sync.syncExec( () -> {
+                // Off the UI thread - a test's inline UISynchronize - there is no active window.
+                IWorkbenchWindow window = PlatformUI.getWorkbench().getActiveWorkbenchWindow();
+                IWorkbenchPage page = window == null ? null : window.getActivePage();
+                if ( page != null )
+                {
+                    files.stream().map( file -> page.findEditor( new FileEditorInput( file ) ) ).filter( Objects::nonNull )
+                            .forEach( editor -> page.closeEditor( editor, false ) );
+                }
+            } );
+
+            ResourceVersion before = ResourceVersion.of( folder );
+            boolean cached = files.stream().anyMatch( file -> resourceCache.get( file ).isPresent() );
+
+            folder.delete( IResource.FORCE | IResource.KEEP_HISTORY, null );
+
+            files.forEach( file -> resourceCache.resourceChanged( file.getFullPath() ) );
+
+            List<AffectedResource> affected = new ArrayList<>();
+            affected.add( AffectedResource.of( folder, ChangeKind.DELETED ) );
+            files.stream().limit( MAX_LISTED_DELETIONS ).forEach( file -> affected.add( AffectedResource.of( file, ChangeKind.DELETED ) ) );
+
+            return new EditResult(
+                    EditStatus.APPLIED,
+                    project.getName(),
+                    path.toString(),
+                    before,
+                    ResourceVersion.UNKNOWN,
+                    List.of(),
+                    "\\ " + files.size() + " file(s) deleted" + ( files.isEmpty() ? "" : "; their content is in Local History" ),
+                    affected,
+                    EditorReveal.none(),
+                    EditResult.NO_UNDO_STATE,
+                    new WorkspaceSync( true, cached, "not-applicable" ),
+                    Diagnostic.none() );
+        }
+        catch ( CoreException e )
+        {
+            logger.error( e.getMessage(), e );
+            return EditResult.rejected( folder, ResourceVersion.of( folder ), Diagnostic.fatal(
+                    DiagnosticCode.INTERNAL_ERROR, "The folder could not be deleted completely: " + ExceptionUtils.getRootCauseMessage( e ) ) );
+        }
+    }
+
+    private static EditResult refuseDeletion( IResource resource, String reason )
+    {
+        return EditResult.rejected( resource, ResourceVersion.of( resource ), Diagnostic.fatal( DiagnosticCode.VALIDATION_ERROR, reason ) );
     }
 
 

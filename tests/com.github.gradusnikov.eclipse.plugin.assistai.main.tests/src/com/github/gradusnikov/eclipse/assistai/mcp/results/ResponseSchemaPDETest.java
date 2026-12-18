@@ -269,7 +269,7 @@ public class ResponseSchemaPDETest
     public void problemsReportACleanProject()
     {
         CompilationProblemsResponse response = new CompilationProblemsResponse(
-                "Project: P", 0, 0, 0, 0, List.of(), false, "Found 0 problems." );
+                "Project: P", 0, 0, 0, 0, List.of(), false, 0, "Found 0 problems." );
 
         assertFalse( response.hasErrors() );
         assertEquals( 0, response.totalProblems() );
@@ -280,7 +280,7 @@ public class ResponseSchemaPDETest
     public void problemsReportErrorsPresent()
     {
         CompilationProblemsResponse response = new CompilationProblemsResponse(
-                "Project: P", 3, 2, 1, 0, List.of(), true, "Showing 1 of 3 problems found." );
+                "Project: P", 3, 2, 1, 0, List.of(), true, 0, "Showing 1 of 3 problems found." );
 
         assertTrue( response.hasErrors() );
         assertTrue( response.truncated() );

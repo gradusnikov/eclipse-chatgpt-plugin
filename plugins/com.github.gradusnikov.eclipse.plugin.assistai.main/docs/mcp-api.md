@@ -46,7 +46,7 @@ a `status` a caller can branch on, and `diagnostics` carrying a coded
 | Server | Tools |
 |---|---|
 | [duck-duck-search](#duck-duck-search) | 1 |
-| [eclipse-coder](#eclipse-coder) | 23 |
+| [eclipse-coder](#eclipse-coder) | 24 |
 | [eclipse-context](#eclipse-context) | 7 |
 | [eclipse-git](#eclipse-git) | 30 |
 | [eclipse-ide](#eclipse-ide) | 47 |
@@ -120,6 +120,20 @@ Create and open a new file in a specified project, creating any missing parent f
 | `projectName` | string | \* | The name of the project where the file should be created |
 | `filePath` | string | \* | The path to the file relative to the project root. Do not include project name! |
 | `content` | string | \* | The content to write to the file |
+
+**Returns** [`EditResult`](#editresult)
+
+### `deleteDirectory` *(confirm)*
+
+Deletes a folder from a project. An empty folder is deleted as is; one that is not empty is REJECTED, saying how much it contains, unless recursive=true. Deleted files stay recoverable from Eclipse's Local History. affectedResources lists the folder and up to 100 of the deleted files, and unifiedDiff gives the total. The project itself, a folder that is or contains a Git repository, and a folder that contains another workspace project are never deleted.
+
+**Confirmation** "Delete folder {directoryPath} from project {projectName} (with its contents: {recursive})?"
+
+| Parameter | Type | | Description |
+|---|---|---|---|
+| `projectName` | string | \* | The name of the project containing the folder |
+| `directoryPath` | string | \* | The path to the folder relative to the project root. Do not include project name! |
+| `recursive` | boolean |  | If true, deletes the folder with everything in it. Default: false, which deletes only an empty folder |
 
 **Returns** [`EditResult`](#editresult)
 
@@ -817,7 +831,7 @@ Lists the repository's tags. Each reports name (what every revision parameter an
 
 ### `buildWorkspace` *(long)*
 
-Runs Eclipse's configured workspace builders in dependency order, like Project > Build All. Defaults to INCREMENTAL with refresh-before-build enabled; FULL is a full build, not a clean. Builds saved workspace resources and does not save dirty editors. SUCCESS means the build finished without error markers; COMPLETED_WITH_ERRORS means builders finished but errors remain. FAILED and CANCELLED are not success. buildCompleted records whether the build itself returned normally; phase identifies where the call stopped. problems is a post-build snapshot with total error/warning counts and bounded, errors-first details, or null when unavailable. Use getCompilationErrors for source context and quick fixes. If this call hands back an operationId, the build is still running: poll getOperationStatus for completion and its structured result, or use cancelOperation to request cancellation.
+Runs Eclipse's configured workspace builders in dependency order, like Project > Build All. Defaults to INCREMENTAL with refresh-before-build enabled; FULL is a full build, not a clean. Builds saved workspace resources and does not save dirty editors. SUCCESS means the build finished without error markers; COMPLETED_WITH_ERRORS means builders finished but errors remain. FAILED and CANCELLED are not success. buildCompleted records whether the build itself returned normally; phase identifies where the call stopped. problems is a post-build snapshot with total error/warning counts and bounded, errors-first details, or null when unavailable. hotCodeReplace says, for each debug session running a class the build changed, whether the VM took the new code; Eclipse's own dialog about it is not shown. Use getCompilationErrors for source context and quick fixes. If this call hands back an operationId, the build is still running: poll getOperationStatus for completion and its structured result, or use cancelOperation to request cancellation.
 
 | Parameter | Type | | Description |
 |---|---|---|---|
@@ -2318,6 +2332,7 @@ Reads the content of the given web page and returns it as markdown, together wit
 | `phase` | [`WorkspaceBuildResponsePhase`](#workspacebuildresponsephase) |
 | `durationMillis` | `long` |
 | `problems` | [`CompilationProblemsResponse`](#compilationproblemsresponse) |
+| `hotCodeReplace` | [`WorkspaceBuildResponseHotCodeReplaceOutcome`](#workspacebuildresponsehotcodereplaceoutcome)[] |
 | `diagnostics` | [`Diagnostic`](#diagnostic)[] |
 | `summaryText` | `String` |
 
@@ -2459,6 +2474,7 @@ Reads the content of the given web page and returns it as markdown, together wit
 | `infoCount` | `int` |
 | `files` | [`CompilationProblemsResponseFileProblems`](#compilationproblemsresponsefileproblems)[] |
 | `truncated` | `boolean` |
+| `skippedMarkers` | `int` |
 | `summaryText` | `String` |
 
 ### `ConsoleOutputResponse`
@@ -3227,6 +3243,14 @@ Reads the content of the given web page and returns it as markdown, together wit
 ### `WorkspaceBuildResponsePhase`
 
 `VALIDATION` \| `WAITING` \| `REFRESH` \| `CLEAN` \| `BUILD` \| `DIAGNOSTICS` \| `COMPLETED`
+
+### `WorkspaceBuildResponseHotCodeReplaceOutcome`
+
+| Field | Type |
+|---|---|
+| `launchName` | `String` |
+| `status` | [`HotCodeReplaceResponseStatus`](#hotcodereplaceresponsestatus) |
+| `message` | `String` |
 
 ### `ProjectLifecycleResponseStatus`
 

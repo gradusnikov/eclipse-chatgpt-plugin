@@ -12,6 +12,8 @@ import java.util.List;
  * @param problems the post-build marker snapshot, or null if it could not be collected;
  *            counts cover all problem markers, even when details are truncated
  * @param phase the last phase reached, identifying where a failure or cancellation occurred
+ * @param hotCodeReplace what became of the changed classes in each running debug session
+ *            that had one of them loaded; empty when there was nothing to replace
  * @param diagnostics build/refresh exceptions, including nested Eclipse status messages
  */
 public record WorkspaceBuildResponse(
@@ -23,10 +25,23 @@ public record WorkspaceBuildResponse(
     Phase phase,
     long durationMillis,
     CompilationProblemsResponse problems,
+    List<HotCodeReplaceOutcome> hotCodeReplace,
     List<Diagnostic> diagnostics,
     String summaryText
 )
 {
+    /**
+     * Eclipse tells a person about a failed replace in a dialog. For a build started over
+     * MCP the dialog is not shown, and this says the same thing to the caller.
+     *
+     * @param status SUCCEEDED, OBSOLETE_METHODS, FAILED, NOT_SUPPORTED or TIMED_OUT, as
+     *            {@code hotCodeReplace} reports them
+     * @param message why the VM refused the change, or null when it did not
+     */
+    public record HotCodeReplaceOutcome( String launchName, HotCodeReplaceResponse.Status status, String message )
+    {
+    }
+
     public enum Status
     {
         SUCCESS, COMPLETED_WITH_ERRORS, FAILED, CANCELLED
