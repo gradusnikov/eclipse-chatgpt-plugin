@@ -13,11 +13,19 @@ import java.util.Set;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
+
+import org.eclipse.core.runtime.IProgressMonitor;
+import org.eclipse.core.runtime.IStatus;
+import org.eclipse.core.runtime.Status;
+import org.eclipse.core.runtime.jobs.IJobChangeEvent;
+import org.eclipse.core.runtime.jobs.Job;
+import org.eclipse.core.runtime.jobs.JobChangeAdapter;
 
 import com.github.gradusnikov.eclipse.assistai.mcp.operations.Operation;
 import com.github.gradusnikov.eclipse.assistai.mcp.operations.OperationContext;
@@ -38,6 +46,15 @@ public class ToolExecutor
      * tools fill every slot and queue up the very calls needed to poll or cancel them.
      */
     private static final ExecutorService TOOL_EXECUTOR = Executors.newCachedThreadPool( new ToolThreadFactory() );
+
+    /**
+     * Family of the Eclipse jobs that run long execution tools, so they can be found
+     * or joined through {@link Job#getJobManager()}.
+     */
+    public static final Object JOB_FAMILY = new Object();
+
+    /** Longest operation label put in a job name; the Progress view shows one line. */
+    static final int MAX_JOB_LABEL = 80;
 
     Object functions;
     
@@ -73,6 +90,12 @@ public class ToolExecutor
      * the call, so the tool - or any service beneath it - can reach it through
      * {@link OperationContext} to publish progress, attach output or register a cancel
      * hook, without any of them having to take it as a parameter.
+     * <p>
+     * An operation runs as an Eclipse {@link Job} rather than on the plain tool pool:
+     * the Progress view lists only jobs, so a build or test run started over MCP was
+     * otherwise invisible there, with no progress and no way to cancel it. A call
+     * without an operation is short and stays on the tool pool, which also keeps the
+     * calls that poll or cancel operations reachable when every job worker is busy.
      */
     public CompletableFuture<Object> call( String name, Map<String, Object> args, Operation operation )
     {
@@ -81,23 +104,68 @@ public class ToolExecutor
         validateArguments( name, method, safeArgs );
         Object[] argValues = mapArguments( method, safeArgs );
         Supplier<Object> body = () -> invokeMethod( method, argValues );
-        Supplier<Object> task = operation == null ? body : () -> {
-            // The worker has to be reachable for cancellation to interrupt it.
-            operation.attachWorkerThread( Thread.currentThread() );
-            try
+        if ( operation == null )
+        {
+            return CompletableFuture.supplyAsync( body, TOOL_EXECUTOR );
+        }
+        return runAsJob( name, operation, body );
+    }
+
+    /**
+     * Runs an operation's body in a {@link ToolJob}, completing the returned future
+     * from the job exactly as {@link CompletableFuture#supplyAsync} would have.
+     */
+    private CompletableFuture<Object> runAsJob( String name, Operation operation, Supplier<Object> body )
+    {
+        CompletableFuture<Object> future = new CompletableFuture<>();
+        ToolJob job = new ToolJob( jobName( name, operation.getLabel() ), operation, body, future );
+        job.addJobChangeListener( new JobChangeAdapter()
+        {
+            @Override
+            public void done( IJobChangeEvent event )
             {
-                return OperationContext.callWith( operation, body );
+                if ( !future.isDone() )
+                {
+                    // Cancelled before run() started, so nothing completed the future;
+                    // without this the caller would wait forever.
+                    if ( !operation.isCancelRequested() )
+                    {
+                        operation.cancel();
+                    }
+                    future.cancel( true );
+                }
             }
-            finally
-            {
-                operation.attachWorkerThread( null );
-                // Do not leave a pending interrupt on a pooled thread.
-                Thread.interrupted();
-            }
-        };
-        CompletableFuture<Object> future = CompletableFuture.supplyAsync( task, TOOL_EXECUTOR );
+        } );
+        // cancelOperation has to end the job; JobManager runs canceling() only once,
+        // and ToolJob.canceling() skips an operation already cancelled, so the two
+        // cannot call each other in a loop.
+        operation.addCancelHook( job::cancel );
+        job.schedule();
+        if ( operation.isCancelRequested() )
+        {
+            job.cancel();
+        }
         return future;
     }
+
+    /**
+     * The job name the Progress view shows: the tool and what it is working on, on
+     * one line.
+     */
+    static String jobName( String toolName, String label )
+    {
+        if ( label == null || label.isBlank() )
+        {
+            return toolName;
+        }
+        String oneLine = label.strip().replaceAll( "\\s+", " " );
+        if ( oneLine.length() > MAX_JOB_LABEL )
+        {
+            oneLine = oneLine.substring( 0, MAX_JOB_LABEL - 1 ) + "\u2026";
+        }
+        return toolName + ": " + oneLine;
+    }
+
     /**
      * Validates a tool call against its annotated Java method before any tool code
      * is scheduled. An empty string is a supplied value; a missing key or null value
@@ -259,6 +327,96 @@ public class ToolExecutor
     {
         return getFunctionCallbackByName( name )
                 .map( method -> method.getAnnotation( com.github.gradusnikov.eclipse.assistai.mcp.annotations.Tool.class ) );
+    }
+
+    /**
+     * Runs one long execution tool, visible in the Progress view.
+     * <p>
+     * Not a system job, so it shows without "Show system operations"; not a user job,
+     * so no modal dialog. It takes no scheduling rule: the services beneath a tool take
+     * their own (a build begins a rule on the workspace root), and a rule held for the
+     * whole call would block unrelated work for as long as a test run lasts.
+     */
+    private static final class ToolJob extends Job
+    {
+        private final Operation operation;
+
+        private final Supplier<Object> body;
+
+        private final CompletableFuture<Object> future;
+
+        ToolJob( String name, Operation operation, Supplier<Object> body, CompletableFuture<Object> future )
+        {
+            super( name );
+            this.operation = operation;
+            this.body = body;
+            this.future = future;
+            setUser( false );
+            setSystem( false );
+            setPriority( Job.LONG );
+        }
+
+        @Override
+        public boolean belongsTo( Object family )
+        {
+            return family == JOB_FAMILY;
+        }
+
+        /** The Progress view's Cancel button: cancel the operation as cancelOperation would. */
+        @Override
+        protected void canceling()
+        {
+            if ( !operation.isCancelRequested() )
+            {
+                operation.cancel();
+            }
+        }
+
+        @Override
+        protected IStatus run( IProgressMonitor monitor )
+        {
+            operation.attachJobMonitor( monitor );
+            // The worker has to be reachable for cancellation to interrupt it.
+            operation.attachWorkerThread( Thread.currentThread() );
+            try
+            {
+                Object value = OperationContext.callWith( operation, body );
+                completeUnlessCancelled( () -> future.complete( value ) );
+            }
+            catch ( Throwable t )
+            {
+                // Wrapped as supplyAsync wraps it, so callers see the same exception.
+                completeUnlessCancelled( () -> future.completeExceptionally( t instanceof CompletionException ? t : new CompletionException( t ) ) );
+            }
+            finally
+            {
+                operation.attachWorkerThread( null );
+                operation.attachJobMonitor( null );
+                // Do not leave a pending interrupt on a pooled job worker.
+                Thread.interrupted();
+                monitor.done();
+            }
+            // Never an ERROR status: a failed tool is reported in its result, and an
+            // error status would also pop up a dialog in the IDE.
+            return operation.isCancelRequested() || monitor.isCanceled() ? Status.CANCEL_STATUS : Status.OK_STATUS;
+        }
+
+        /**
+         * A cancelled operation ends with a cancelled future. Operation.cancel()
+         * interrupts the tool before it cancels the future, so a tool that returns on
+         * the interrupt would otherwise often win the race and complete it normally.
+         */
+        private void completeUnlessCancelled( Runnable completion )
+        {
+            if ( operation.isCancelRequested() )
+            {
+                future.cancel( true );
+            }
+            else
+            {
+                completion.run();
+            }
+        }
     }
 
     /** Names the tool threads, so a stuck tool is identifiable in a thread dump. */
