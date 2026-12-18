@@ -26,6 +26,7 @@ import org.eclipse.core.resources.IProjectDescription;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.Diagnostic;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.DiagnosticCode;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.OpenProjectResponse;
+import com.github.gradusnikov.eclipse.assistai.mcp.results.ProjectLifecycleResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.ProjectListResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.ProjectLayoutResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.ProjectPropertiesResponse;
@@ -172,6 +173,89 @@ public class ProjectService {
     {
         IPath location = project.getLocation();
         return location == null ? null : location.toOSString();
+    }
+
+    /**
+     * Closes a project, leaving every file where it is.
+     * <p>
+     * Closing is not deleting: the project stays in the workspace and
+     * {@code openProject} reopens it. A project that is already closed is
+     * {@link ProjectLifecycleResponse.Status#ALREADY_CLOSED} rather than an error,
+     * which is the answer to "do I need to call this?".
+     *
+     * @param projectName the name {@code listProjects} reports
+     * @return which of the two closed states the project is now in, or a failure
+     *         carrying the reason as a code
+     */
+    public ProjectLifecycleResponse closeProject( String projectName )
+    {
+        IProject project = ResourcesPlugin.getWorkspace().getRoot().getProject( projectName );
+        if ( project == null || !project.exists() )
+        {
+            return ProjectLifecycleResponse.failed( null, Diagnostic.fatal( DiagnosticCode.PROJECT_NOT_FOUND,
+                    "Project '" + projectName + "' not found. Use listProjects to see the workspace." ) );
+        }
+        if ( !project.isOpen() )
+        {
+            return ProjectLifecycleResponse.of( ProjectLifecycleResponse.Status.ALREADY_CLOSED, projectName,
+                    locationOf( project ), null );
+        }
+
+        String location = locationOf( project );
+        try
+        {
+            project.close( new NullProgressMonitor() );
+            return ProjectLifecycleResponse.of( ProjectLifecycleResponse.Status.CLOSED, projectName, location,
+                    null );
+        }
+        catch ( CoreException e )
+        {
+            logger.error( e.getMessage(), e );
+            return ProjectLifecycleResponse.failed( projectName, Diagnostic.fatal( DiagnosticCode.INTERNAL_ERROR,
+                    "Error closing project: " + e.getMessage() ) );
+        }
+    }
+
+    /**
+     * Removes a project from the workspace.
+     * <p>
+     * {@code deleteContents} is the choice the IDE's Delete dialog offers: false removes
+     * only the workspace entry and leaves the directory and every file on disk
+     * ({@link ProjectLifecycleResponse.Status#DELETED}); true deletes the directory too
+     * ({@link ProjectLifecycleResponse.Status#DELETED_WITH_CONTENTS}). The two are
+     * separate statuses because they mean different things to a caller. A closed
+     * project can be deleted as readily as an open one.
+     *
+     * @param projectName the name {@code listProjects} reports
+     * @param deleteContents true to delete the project's directory and its content
+     * @return which of the two deleted states the project is in now, or a failure
+     *         carrying the reason as a code
+     */
+    public ProjectLifecycleResponse deleteProject( String projectName, boolean deleteContents )
+    {
+        IProject project = ResourcesPlugin.getWorkspace().getRoot().getProject( projectName );
+        if ( project == null || !project.exists() )
+        {
+            return ProjectLifecycleResponse.failed( null, Diagnostic.fatal( DiagnosticCode.PROJECT_NOT_FOUND,
+                    "Project '" + projectName + "' not found. Use listProjects to see the workspace." ) );
+        }
+
+        // Read before the delete: after deleting the contents the location no longer exists.
+        String location = locationOf( project );
+        try
+        {
+            project.delete( deleteContents, true, new NullProgressMonitor() );
+            return ProjectLifecycleResponse.of(
+                    deleteContents ? ProjectLifecycleResponse.Status.DELETED_WITH_CONTENTS
+                            : ProjectLifecycleResponse.Status.DELETED,
+                    projectName, location, deleteContents );
+        }
+        catch ( CoreException e )
+        {
+            logger.error( e.getMessage(), e );
+            return ProjectLifecycleResponse.failed( projectName, Diagnostic.fatal( DiagnosticCode.INTERNAL_ERROR,
+                    "Error deleting project: " + e.getMessage() ) );
+        }
     }
 
     
