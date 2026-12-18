@@ -28,6 +28,7 @@ import org.eclipse.e4.ui.di.UISynchronize;
 import org.eclipse.egit.core.op.ConnectProviderOperation;
 import org.eclipse.jgit.api.Git;
 import org.eclipse.jgit.lib.Constants;
+import org.eclipse.jgit.lib.StoredConfig;
 import org.eclipse.jgit.transport.URIish;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -81,6 +82,11 @@ public class GitServiceRemoteAndLayoutPDETest
         nestedDir.mkdirs();
 
         git = Git.init().setDirectory( repoDir ).setInitialBranch( "master" ).call();
+        // The fixture must materialize the same bytes on every host, whatever the global core.autocrlf says.
+        StoredConfig config = git.getRepository().getConfig();
+        config.setString( "core", null, "autocrlf", "false" );
+        config.setString( "core", null, "eol", "lf" );
+        config.save();
         git.getRepository().updateRef( Constants.HEAD ).link( Constants.R_HEADS + "master" );
         writeRepo( "README.md", "# Repository root\n" );
         writeRepo( "plugins/nested/src/Nested.java", "public class Nested {}\n" );

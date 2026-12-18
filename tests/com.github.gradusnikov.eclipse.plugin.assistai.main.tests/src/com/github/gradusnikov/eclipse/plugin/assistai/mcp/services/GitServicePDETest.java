@@ -26,6 +26,7 @@ import org.eclipse.jgit.dircache.DirCacheEntry;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.ObjectLoader;
 import org.eclipse.jgit.lib.Repository;
+import org.eclipse.jgit.lib.StoredConfig;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -92,6 +93,11 @@ public class GitServicePDETest
 
         repoDir = project.getLocation().toFile();
         git = Git.init().setDirectory(repoDir).setInitialBranch("master").call();
+        // The fixture must materialize the same bytes on every host, whatever the global core.autocrlf says.
+        StoredConfig config = git.getRepository().getConfig();
+        config.setString("core", null, "autocrlf", "false");
+        config.setString("core", null, "eol", "lf");
+        config.save();
         git.getRepository().updateRef(Constants.HEAD).link(Constants.R_HEADS + "master");
 
         File srcFile = new File(repoDir, "src/Hello.java");
