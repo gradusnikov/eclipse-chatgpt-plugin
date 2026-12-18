@@ -435,6 +435,46 @@ public class McpEditorPolicyPDETest
         assertEquals( "changed\nline 2\n", documentOf( otherEditor ) );
     }
 
+    @Test
+    public void withoutBringToFrontClosingTheOldestKeepsTheUsersEditorInFront() throws Exception
+    {
+        // As seen live: N=2 and three files created while the user works in an editor.
+        // The close of the first one let the workbench activate the newest instead.
+        setKeepAtMost( 2 );
+        store.setValue( PreferenceConstants.ASSISTAI_MCP_EDITOR_BRING_TO_FRONT, false );
+        IEditorPart mine = open( createFile( "mine.txt" ), true );
+
+        for ( String name : new String[] { "test3.txt", "test4.txt", "test5.txt" } )
+        {
+            assertEquals( EditResult.EditStatus.APPLIED,
+                    service.createFileAndOpen( projectName, name, "created\n" ).status() );
+        }
+
+        assertNull( editorOf( project.getFile( "test3.txt" ) ) );
+        assertNotNull( editorOf( project.getFile( "test4.txt" ) ) );
+        assertNotNull( editorOf( project.getFile( "test5.txt" ) ) );
+        assertSame( mine, ui( () -> page().getActivePart() ), "the user's editor keeps the activation" );
+        assertSame( mine, ui( () -> page().getActiveEditor() ), "and stays the top editor" );
+        assertTrue( ui( () -> page().isPartVisible( mine ) ), "with its tab on top of its stack" );
+    }
+
+    @Test
+    public void withBringToFrontClosingTheOldestLeavesTheLastEditedFileInFront() throws Exception
+    {
+        setKeepAtMost( 2 );
+        open( createFile( "mine.txt" ), true );
+
+        for ( String name : new String[] { "test3.txt", "test4.txt", "test5.txt" } )
+        {
+            service.createFileAndOpen( projectName, name, "created\n" );
+        }
+
+        IEditorPart last = editorOf( project.getFile( "test5.txt" ) );
+        assertNull( editorOf( project.getFile( "test3.txt" ) ) );
+        assertSame( last, ui( () -> page().getActivePart() ) );
+        assertSame( last, ui( () -> page().getActiveEditor() ) );
+    }
+
     // ---- formatFile through the editor's own command -----------------------
 
     @Test

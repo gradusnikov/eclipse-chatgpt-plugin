@@ -120,6 +120,9 @@ public class McpEditors
         McpEditorSettings current = settings();
         forgetClosed();
 
+        // What is in front before this call; with bring-to-front off it stays there.
+        IWorkbenchPart previousActive = page.getActivePart();
+        IEditorPart previousTopEditor = page.getActiveEditor();
         IEditorPart editor = page.findEditor( new FileEditorInput( file ) );
         boolean wasOpen = editor != null;
         if ( editor == null )
@@ -128,7 +131,6 @@ public class McpEditors
             {
                 return Shown.NONE;
             }
-            IWorkbenchPart previousActive = page.getActivePart();
             editor = IDE.openEditor( page, file, current.bringToFront() );
             if ( editor == null )
             {
@@ -150,8 +152,65 @@ public class McpEditors
             editor.setFocus();
         }
         reveal( editor, line );
-        track( page, editor, wasOpen, current );
+        if ( track( page, editor, wasOpen, current ) )
+        {
+            // Closing editors lets the workbench activate, and bring to top, whichever
+            // editor it picks next: put back what this call means to leave in front.
+            IWorkbenchPart intendedActive = current.bringToFront() ? editor : previousActive;
+            IEditorPart intendedTop = current.bringToFront() ? editor : previousTopEditor;
+            restoreFront( page, intendedActive, intendedTop );
+            reassertFrontLater( page, editor, intendedActive, intendedTop );
+        }
         return new Shown( editor, wasOpen );
+    }
+
+    /**
+     * Checks the front once more after the events the close queued have run: in a
+     * focused workbench window, focus moving out of a closed editor can activate another
+     * editor after this call returns. Only an activation that landed on an editor MCP
+     * opened is undone, so a part the user picked meanwhile is left alone.
+     */
+    private void reassertFrontLater( IWorkbenchPage page, IEditorPart shown, IWorkbenchPart intendedActive,
+                                     IEditorPart intendedTop )
+    {
+        if ( page.getWorkbenchWindow() == null || page.getWorkbenchWindow().getShell() == null )
+        {
+            return;
+        }
+        page.getWorkbenchWindow().getShell().getDisplay().asyncExec( () -> {
+            if ( page.getWorkbenchWindow().getShell() == null || page.getWorkbenchWindow().getShell().isDisposed() )
+            {
+                return;
+            }
+            IWorkbenchPart now = page.getActivePart();
+            if ( now != intendedActive && now instanceof IEditorPart nowEditor && isMcpEditor( page, shown, nowEditor ) )
+            {
+                restoreFront( page, intendedActive, intendedTop );
+            }
+        } );
+    }
+
+    private boolean isMcpEditor( IWorkbenchPage page, IEditorPart shown, IEditorPart editor )
+    {
+        if ( editor == shown )
+        {
+            return true;
+        }
+        IWorkbenchPartReference reference = page.getReference( editor );
+        return reference instanceof IEditorReference editorReference && indexOf( editorReference ) >= 0;
+    }
+
+    /**
+     * Puts a part back in front after editors were closed: the top editor first, so that
+     * its tab is on top of its stack, then the active part, which may be a view.
+     */
+    private static void restoreFront( IWorkbenchPage page, IWorkbenchPart active, IEditorPart topEditor )
+    {
+        if ( topEditor != null && page.getActiveEditor() != topEditor && page.getReference( topEditor ) != null )
+        {
+            page.bringToTop( topEditor );
+        }
+        restoreActivation( page, active );
     }
 
     /**
@@ -205,16 +264,17 @@ public class McpEditors
         return opened.size();
     }
 
-    private void track( IWorkbenchPage page, IEditorPart editor, boolean wasOpen, McpEditorSettings current )
+    /** @return whether any editor was closed */
+    private boolean track( IWorkbenchPage page, IEditorPart editor, boolean wasOpen, McpEditorSettings current )
     {
         if ( current.policy() != McpEditorPolicy.KEEP_AT_MOST_N )
         {
-            return;
+            return false;
         }
         Optional<IEditorReference> reference = asReference( page, editor );
         if ( reference.isEmpty() )
         {
-            return;
+            return false;
         }
         int index = indexOf( reference.get() );
         if ( index >= 0 )
@@ -226,15 +286,16 @@ public class McpEditors
         {
             opened.add( new Tracked( page, reference.get() ) );
         }
-        trim( reference.get(), current.keepMax() );
+        return trim( reference.get(), current.keepMax() );
     }
 
     /**
      * Closes the oldest tracked editors until at most {@code keepMax} remain. The editor
      * just shown is never closed; a dirty or pinned one is handed back to the user.
      */
-    private void trim( IEditorReference current, int keepMax )
+    private boolean trim( IEditorReference current, int keepMax )
     {
+        boolean closed = false;
         Iterator<Tracked> oldestFirst = opened.iterator();
         while ( opened.size() > keepMax && oldestFirst.hasNext() )
         {
@@ -249,8 +310,9 @@ public class McpEditors
             {
                 continue;
             }
-            candidate.page().closeEditors( new IEditorReference[] { reference }, false );
+            closed |= candidate.page().closeEditors( new IEditorReference[] { reference }, false );
         }
+        return closed;
     }
 
     /** Drops the editors that were closed since, by the user or otherwise. */
