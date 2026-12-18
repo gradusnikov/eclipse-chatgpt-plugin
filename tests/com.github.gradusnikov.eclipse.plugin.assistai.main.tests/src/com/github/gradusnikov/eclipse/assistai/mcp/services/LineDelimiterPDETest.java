@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Map;
 
 import org.eclipse.core.resources.IFile;
@@ -33,7 +34,9 @@ import com.github.gradusnikov.eclipse.assistai.Activator;
 import com.github.gradusnikov.eclipse.assistai.mcp.McpJson;
 import com.github.gradusnikov.eclipse.assistai.mcp.McpOutputSchemas;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.LineDelimiterPreference;
+import com.github.gradusnikov.eclipse.assistai.resources.ContentRange;
 import com.github.gradusnikov.eclipse.assistai.resources.EditResult;
+import com.github.gradusnikov.eclipse.assistai.resources.TextEditRequest;
 import com.github.gradusnikov.eclipse.assistai.services.AiIgnoreService;
 import com.github.gradusnikov.eclipse.assistai.tools.ResourceUtilities;
 
@@ -217,5 +220,85 @@ public class LineDelimiterPDETest
 
         assertEquals( EditResult.EditStatus.REJECTED, result.status() );
         assertFalse( result.diagnostics().isEmpty() );
+    }
+
+    // ---- writing with the right delimiter in the first place ----------------
+
+    @Test
+    public void aNewFileGetsTheConfiguredDelimiter() throws Exception
+    {
+        setProjectDelimiter( "\r\n" );
+
+        service.createFileAndOpen( TEST_PROJECT_NAME, "New.txt", "one\ntwo\n" );
+
+        assertEquals( "one\r\ntwo\r\n", ResourceUtilities.readFileContent( project.getFile( "New.txt" ) ) );
+    }
+
+    @Test
+    public void aNewFileIsWrittenAsSentWhenNobodyChoseADelimiter() throws Exception
+    {
+        assertEquals( LineDelimiterPreference.Source.DEFAULT,
+                service.getLineDelimiterPreference( TEST_PROJECT_NAME ).source(), "the fixture must not configure one" );
+
+        service.createFileAndOpen( TEST_PROJECT_NAME, "lf.sh", "one\ntwo\n" );
+        service.createFileAndOpen( TEST_PROJECT_NAME, "crlf.cmd", "one\r\ntwo\r\n" );
+
+        assertEquals( "one\ntwo\n", ResourceUtilities.readFileContent( project.getFile( "lf.sh" ) ) );
+        assertEquals( "one\r\ntwo\r\n", ResourceUtilities.readFileContent( project.getFile( "crlf.cmd" ) ),
+                "the platform default is not a choice anybody made" );
+    }
+
+    @Test
+    public void replacingTheContentKeepsTheFilesDelimiter() throws Exception
+    {
+        // The file wins over the preference: an edit must not convert a file in passing.
+        setProjectDelimiter( "\n" );
+        IFile file = write( "Replaced.txt", "one\r\ntwo\r\n" );
+
+        service.replaceFileContent( TEST_PROJECT_NAME, "Replaced.txt", "three\nfour\n",
+                org.eclipse.core.resources.IResource.NULL_STAMP, false );
+
+        assertEquals( "three\r\nfour\r\n", ResourceUtilities.readFileContent( file ) );
+    }
+
+    @Test
+    public void contentForAFileWithoutLineBreaksGetsTheConfiguredDelimiter() throws Exception
+    {
+        setProjectDelimiter( "\r\n" );
+        IFile file = write( "Empty.txt", "" );
+
+        service.replaceFileContent( TEST_PROJECT_NAME, "Empty.txt", "one\ntwo\n",
+                org.eclipse.core.resources.IResource.NULL_STAMP, false );
+
+        assertEquals( "one\r\ntwo\r\n", ResourceUtilities.readFileContent( file ) );
+    }
+
+    @Test
+    public void textEditsKeepTheFilesDelimiter() throws Exception
+    {
+        IFile file = write( "Edits.txt", "one\r\ntwo\r\nthree\r\n" );
+
+        EditResult result = service.applyTextEdits( TEST_PROJECT_NAME, "Edits.txt",
+                org.eclipse.core.resources.IResource.NULL_STAMP,
+                List.of( new TextEditRequest( new ContentRange( 2, 1, 2, 4 ), "two", "a\nb" ) ), false );
+
+        assertEquals( EditResult.EditStatus.APPLIED, result.status(), () -> result.diagnostics().toString() );
+        assertEquals( "one\r\na\r\nb\r\nthree\r\n", ResourceUtilities.readFileContent( file ) );
+    }
+
+    @Test
+    public void searchAndReplaceWritesEachFilesOwnDelimiter() throws Exception
+    {
+        IFile crlf = write( "Crlf.txt", "x\r\nDELIM_TOKEN_91c2\r\n" );
+        IFile lf = write( "Lf.txt", "x\nDELIM_TOKEN_91c2\n" );
+        IEclipseContext context = EclipseContextFactory.create();
+        context.set( ILog.class, Activator.getDefault().getLog() );
+        context.set( AiIgnoreService.class, ContextInjectionFactory.make( AiIgnoreService.class, context ) );
+        SearchService search = ContextInjectionFactory.make( SearchService.class, context );
+
+        search.searchAndReplace( "DELIM_TOKEN_91c2", "a\nb", new String[] { "Crlf.txt", "Lf.txt" } );
+
+        assertEquals( "x\r\na\r\nb\r\n", ResourceUtilities.readFileContent( crlf ) );
+        assertEquals( "x\na\nb\n", ResourceUtilities.readFileContent( lf ) );
     }
 }

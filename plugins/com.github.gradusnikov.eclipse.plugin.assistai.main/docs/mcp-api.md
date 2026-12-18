@@ -88,7 +88,7 @@ Atomically applies a unified diff with one or more hunks to a workspace file. Va
 
 ### `applyTextEdits`
 
-Applies several replacements to one file as a single transaction: either all of them apply or none do. Overlapping ranges are rejected. The file is written once, so the whole batch is one Local History entry and one undo point. Prefer this over repeated replaceString calls when changing several places in the same file.
+Applies several replacements to one file as a single transaction: either all of them apply or none do. Overlapping ranges are rejected. The file is written once, so the whole batch is one Local History entry and one undo point. Line breaks in the replacements are written the way the file already writes them. Prefer this over repeated replaceString calls when changing several places in the same file.
 
 | Parameter | Type | | Description |
 |---|---|---|---|
@@ -113,7 +113,7 @@ Creates a directory structure (recursively) in the specified project. Idempotent
 
 ### `createFile`
 
-Create and open a new file in a specified project, creating any missing parent folders. Fails if the file already exists - use replaceFileContent to overwrite one.
+Create and open a new file in a specified project, creating any missing parent folders. Fails if the file already exists - use replaceFileContent to overwrite one. Line breaks are written with the delimiter set on the project or workspace, or as sent when neither sets one.
 
 | Parameter | Type | | Description |
 |---|---|---|---|
@@ -335,7 +335,7 @@ Renames a file in the specified project. The result names the renamed file as pr
 
 ### `replaceFileContent`
 
-Replaces the entire content of a file with new content. Pass expectedModificationStamp from a previous read to reject the edit if the file changed since.
+Replaces the entire content of a file with new content. Line breaks are written the way the file already writes them; use normalizeLineDelimiters to change that. Pass expectedModificationStamp from a previous read to reject the edit if the file changed since.
 
 | Parameter | Type | | Description |
 |---|---|---|---|

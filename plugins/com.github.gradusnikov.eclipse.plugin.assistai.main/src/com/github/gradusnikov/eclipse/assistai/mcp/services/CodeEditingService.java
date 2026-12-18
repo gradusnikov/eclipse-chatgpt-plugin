@@ -129,6 +129,7 @@ import com.github.gradusnikov.eclipse.assistai.resources.ResourceVersion;
 import com.github.gradusnikov.eclipse.assistai.resources.TextEditRequest;
 import com.github.gradusnikov.eclipse.assistai.tools.UnifiedDiffs;
 import com.github.gradusnikov.eclipse.assistai.services.AiIgnoreService;
+import com.github.gradusnikov.eclipse.assistai.tools.LineDelimiters;
 import com.github.gradusnikov.eclipse.assistai.tools.ResourceUtilities;
 
 import jakarta.inject.Inject;
@@ -303,7 +304,6 @@ public class CodeEditingService
             {
                 inserted = inserted + "\n";
             }
-            inserted = inDocumentLineDelimiters( document, inserted );
 
             int offset = lineStartOffset( document, atLine );
             TextEditRequest edit = new TextEditRequest( ContentRange.of( document, offset, 0 ), "", inserted );
@@ -775,6 +775,7 @@ public class CodeEditingService
                 ResourceUtilities.createFolderHierarchy( (IFolder) parent );
             }
 
+            created = LineDelimiters.forNewFile( project, created );
             ByteArrayInputStream source = new ByteArrayInputStream(
                     created.getBytes( Charset.forName( project.getDefaultCharset() ) ) );
             file.create( source, true, null );
@@ -925,7 +926,6 @@ public class CodeEditingService
             {
                 replacement = replacement + "\n";
             }
-            replacement = inDocumentLineDelimiters( document, replacement );
 
             ContentRange range = wholeLineRange( document, startLine, endLine );
             IRegion region = range.toRegion( document );
@@ -3128,7 +3128,7 @@ public class CodeEditingService
         {
             String original = ResourceUtilities.readFileContent( file );
             String target = getLineDelimiterPreference( projectName ).delimiter();
-            String normalized = withLineDelimiter( original, target );
+            String normalized = LineDelimiters.convert( original, target );
 
             if ( original.equals( normalized ) )
             {
@@ -3137,63 +3137,15 @@ public class CodeEditingService
                 return unchanged( file );
             }
 
-            return replaceFileContent( projectName, filePath, normalized, expectedModificationStamp, preview );
+            // Written as is: this is the one edit meant to change the file's delimiter.
+            IDocument document = new Document( original );
+            TextEditRequest edit = new TextEditRequest( ContentRange.wholeDocument( document ), original, normalized );
+            return applyTextEdits( projectName, filePath, expectedModificationStamp, List.of( edit ), preview, false, false );
         }
-        catch ( CoreException | IOException e )
+        catch ( CoreException | IOException | BadLocationException e )
         {
             return internalFailure( file, e );
         }
-    }
-
-    /**
-     * Rewrites every line terminator as {@code delimiter}, preserving the text and
-     * whether the file ends with a terminator at all.
-     * <p>
-     * The split is done by {@link IDocument}'s line tracker, which already knows
-     * {@code \n}, {@code \r\n} and a lone {@code \r} and mixtures of them. A regex on
-     * {@code \R} would also match a form feed and a few other Unicode separators, and
-     * would silently turn them into line breaks.
-     */
-    private static String withLineDelimiter( String content, String delimiter )
-    {
-        IDocument document = new Document( content );
-        StringBuilder out = new StringBuilder( content.length() );
-        int lines = document.getNumberOfLines();
-
-        for ( int line = 0; line < lines; line++ )
-        {
-            try
-            {
-                IRegion region = document.getLineInformation( line );
-                out.append( document.get( region.getOffset(), region.getLength() ) );
-                // Null for the last line when the file does not end with a terminator,
-                // which is exactly when none should be added.
-                if ( document.getLineDelimiter( line ) != null )
-                {
-                    out.append( delimiter );
-                }
-            }
-            catch ( BadLocationException e )
-            {
-                // The tracker gave us the line count; asking it for those lines cannot
-                // be out of range.
-                throw new IllegalStateException( "Line " + line + " vanished from its own document", e );
-            }
-        }
-        return out.toString();
-    }
-
-    /**
-     * {@code text} with its line breaks written the way {@code document} writes them.
-     * <p>
-     * Callers send {@code \n} whatever the file uses, so inserting their text as is into a
-     * CRLF file leaves it with mixed line endings. The document's first line break sets the
-     * rule; a document without one gives none, and the text is kept as sent.
-     */
-    private static String inDocumentLineDelimiters( IDocument document, String text )
-    {
-        String delimiter = TextUtilities.determineLineDelimiter( document.get(), null );
-        return delimiter == null || text.isEmpty() ? text : withLineDelimiter( text, delimiter );
     }
 
     /** A write that was not needed. Nothing changed, so nothing is reported as changed. */
@@ -3220,7 +3172,8 @@ public class CodeEditingService
      * <p>
      * Expressed as one replacement of the whole document and applied by
      * {@link #applyTextEdits}, so a wholesale rewrite is written the same way, and
-     * reported in the same shape, as a one-word change.
+     * reported in the same shape, as a one-word change. That includes line breaks: they are
+     * written the way the file wrote them before.
      *
      * @param expectedModificationStamp the stamp the caller read, or
      *            {@link IResource#NULL_STAMP} to skip the staleness check
@@ -4407,6 +4360,9 @@ public class CodeEditingService
      * as earlier ones change the length, and applies all of them or none. The file is
      * written once, so the whole batch produces exactly one local-history entry and
      * one undo point.
+     * <p>
+     * Line breaks in the replacements are written the way the file writes them - see
+     * {@link LineDelimiters#asIn}.
      *
      * @param expectedModificationStamp the stamp the caller read, or
      *            {@link IResource#NULL_STAMP} to skip the staleness check
@@ -4417,15 +4373,25 @@ public class CodeEditingService
     {
         // The caller wrote these edits, so a diff would only echo them back; a preview is
         // the one case where seeing the outcome is the point, and it keeps the diff.
-        return applyTextEdits( projectName, filePath, expectedModificationStamp, requestedEdits, preview, false );
+        return applyTextEdits( projectName, filePath, expectedModificationStamp, requestedEdits, preview, false, true );
+    }
+
+    /** Applies edits the IDE computed, whose text already has the line breaks it should have. */
+    private EditResult applyTextEdits( String projectName, String filePath, long expectedModificationStamp,
+                                       List<TextEditRequest> requestedEdits, boolean preview, boolean showDiff )
+    {
+        return applyTextEdits( projectName, filePath, expectedModificationStamp, requestedEdits, preview, showDiff, false );
     }
 
     /**
      * @param showDiff whether an applied result carries the diff - the only account
      *            of an edit the IDE computed, such as a format or organize imports
+     * @param followFileDelimiter whether line breaks in the replacements are rewritten to
+     *            the delimiter the file uses; false writes the replacements as they are
      */
     private EditResult applyTextEdits( String projectName, String filePath, long expectedModificationStamp,
-                                       List<TextEditRequest> requestedEdits, boolean preview, boolean showDiff )
+                                       List<TextEditRequest> requestedEdits, boolean preview, boolean showDiff,
+                                       boolean followFileDelimiter )
     {
         Objects.requireNonNull( projectName );
         Objects.requireNonNull( filePath );
@@ -4481,7 +4447,10 @@ public class CodeEditingService
                     }
                 }
 
-                ReplaceEdit child = new ReplaceEdit( region.getOffset(), region.getLength(), requested.replacement() );
+                String replacement = followFileDelimiter
+                        ? LineDelimiters.asIn( original, file.getProject(), requested.replacement() )
+                        : requested.replacement();
+                ReplaceEdit child = new ReplaceEdit( region.getOffset(), region.getLength(), replacement );
                 oldRanges.add( ContentRange.of( document, region.getOffset(), region.getLength() ) );
                 children.add( child );
                 root.addChild( child );
@@ -4586,7 +4555,7 @@ public class CodeEditingService
      * line could change five without ever learning it.
      * <p>
      * Line breaks in {@code newString} are written the way the file writes them (see
-     * {@link #inDocumentLineDelimiters}), so an edit never mixes CRLF and LF.
+     * {@link LineDelimiters}), so an edit never mixes CRLF and LF.
      *
      * @param occurrence which match to act on; {@link Occurrence#UNIQUE} rejects
      *            ambiguity instead of resolving it
@@ -4649,7 +4618,7 @@ public class CodeEditingService
                 edits.add( new TextEditRequest(
                         ContentRange.of( document, match.getOffset(), match.getLength() ),
                         expectedText,
-                        inDocumentLineDelimiters( document, replacement ) ) );
+                        replacement ) );
             }
 
             return applyTextEdits( projectName, filePath, expectedModificationStamp, edits, preview );
