@@ -23,6 +23,7 @@ public class McpHttpServerPreferencePresenter
 {
     private final HttpMcpServerPreferencesProvider preferencesProvider;
     private final HttpMcpServerRegistry httpServerRegistry;
+    private final McpServerRestarter serverRestarter;
     private final ILog logger;
 
     private McpHttpServerPreferencePage view;
@@ -31,14 +32,17 @@ public class McpHttpServerPreferencePresenter
     public McpHttpServerPreferencePresenter(
             HttpMcpServerPreferencesProvider preferencesProvider,
             HttpMcpServerRegistry httpServerRegistry,
+            McpServerRestarter serverRestarter,
             ILog logger)
     {
         Objects.requireNonNull(preferencesProvider);
         Objects.requireNonNull(httpServerRegistry);
+        Objects.requireNonNull(serverRestarter);
         Objects.requireNonNull(logger);
 
         this.preferencesProvider = preferencesProvider;
         this.httpServerRegistry = httpServerRegistry;
+        this.serverRestarter = serverRestarter;
         this.logger = logger;
     }
 
@@ -62,7 +66,7 @@ public class McpHttpServerPreferencePresenter
         logger.info( "MCP Http server preferences updated" );
         initializeView( view );
         
-        httpServerRegistry.restart();
+        serverRestarter.restartHttp();
         
     }
 

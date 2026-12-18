@@ -89,6 +89,9 @@ public class McpServerPreferencePage extends PreferencePage implements IWorkbenc
 
     private List<EnvironmentVariable>    currentEnvVars = new ArrayList<>();
 
+    /** The stored server whose details are shown, or null while a new one is being added. */
+    private McpServerDescriptor          shownServer;
+
     @Override
     public void init( IWorkbench workbench )
     {
@@ -97,6 +100,13 @@ public class McpServerPreferencePage extends PreferencePage implements IWorkbenc
         // Get UISynchronize service
         IEclipseContext eclipseContext = workbench.getService( IEclipseContext.class );
         uiSync = eclipseContext.get( UISynchronize.class );
+    }
+
+    /** For tests: the page without the workbench's presenter. */
+    void init( McpServerPreferencePresenter presenter, UISynchronize uiSync )
+    {
+        this.presenter = presenter;
+        this.uiSync = uiSync;
     }
 
     @Override
@@ -398,7 +408,9 @@ public class McpServerPreferencePage extends PreferencePage implements IWorkbenc
             int selectedIndex = envTable.getSelectionIndex();
             if ( selectedIndex >= 0 )
             {
-                presenter.removeServer( selectedIndex );
+                currentEnvVars.remove( selectedIndex );
+                envTableViewer.setInput( currentEnvVars );
+                envTableViewer.refresh();
             }
         } );
     }
@@ -424,37 +436,59 @@ public class McpServerPreferencePage extends PreferencePage implements IWorkbenc
         return null;
     }
 
+    /**
+     * Saves the server being added or edited. "Apply" ends here as well, so both ways of
+     * leaving the page keep what was typed.
+     */
     @Override
-    protected void performApply()
+    public boolean performOk()
     {
-        int selectedIndex = serverTable.getSelectionIndex();
+        return saveDetails() && super.performOk();
+    }
 
-        // Validate form
+    /** @return false if the details are not valid and the user has to correct them */
+    private boolean saveDetails()
+    {
         String serverName = nameText.getText().trim();
+        String command = commandText.getText().trim();
+        if ( !detailsChanged( serverName, command ) )
+        {
+            // Nothing to save: tools and enabled servers are stored as they are ticked.
+            return true;
+        }
+
         if (serverName.isEmpty())
         {
             showError("Server name cannot be empty");
-            return;
+            return false;
         }
         
         // Validate server name format (letters, numbers, underscores, hyphens)
         if (!serverName.matches("[a-zA-Z0-9_-]+"))
         {
             showError("Server name can only contain letters, numbers, underscores and hyphens");
-            return;
+            return false;
         }
 
-        if (commandText.getText().trim().isEmpty())
+        if (command.isEmpty())
         {
             showError("Command cannot be empty");
-            return;
+            return false;
         }
 
-        // Create updated server descriptor
-        McpServerDescriptor updatedServer = new McpServerDescriptor( "", nameText.getText(), commandText.getText(), currentEnvVars, true, false, Collections.emptyList() ); 
+        McpServerDescriptor updatedServer = new McpServerDescriptor( "", serverName, command, List.copyOf( currentEnvVars ), true, false, Collections.emptyList() ); 
+        return presenter.saveServer( serverTable.getSelectionIndex(), updatedServer );
+    }
 
-        presenter.saveServer( selectedIndex, updatedServer );
-        super.performApply();
+    private boolean detailsChanged( String serverName, String command )
+    {
+        if ( shownServer == null )
+        {
+            return !serverName.isEmpty() || !command.isEmpty() || !currentEnvVars.isEmpty();
+        }
+        // A built-in server's details are shown but cannot be edited.
+        return !shownServer.builtIn() && !( serverName.equals( shownServer.name() ) && command.equals( shownServer.command() )
+                && currentEnvVars.equals( shownServer.environmentVariables() ) );
     }
 
     @Override
@@ -465,6 +499,20 @@ public class McpServerPreferencePage extends PreferencePage implements IWorkbenc
     }
 
     /**
+     * Runs an update on the UI thread, unless the page has been closed by then: servers
+     * restart in the background and report back when they are done.
+     */
+    private void updatePage( Runnable update )
+    {
+        uiSync.asyncExec( () -> {
+            if ( serverTable != null && !serverTable.isDisposed() )
+            {
+                update.run();
+            }
+        } );
+    }
+
+    /**
      * Show the list of MCP servers
      * 
      * @param servers
@@ -472,7 +520,10 @@ public class McpServerPreferencePage extends PreferencePage implements IWorkbenc
      */
     public void showServers(List<McpServerDescriptorWithStatus> servers) 
     {
-        uiSync.asyncExec(() -> {
+        updatePage(() -> {
+            // The servers are shown again after a restart, which must not take away the selection
+            // the tool list belongs to.
+            int selectedIndex = serverTable.getSelectionIndex();
             serverTableViewer.setInput(servers);
             serverTableViewer.refresh();
             
@@ -480,6 +531,7 @@ public class McpServerPreferencePage extends PreferencePage implements IWorkbenc
             for (McpServerDescriptorWithStatus server : servers) {
                 serverTableViewer.setChecked(server, server.descriptor().enabled());
             }
+            serverTable.setSelection(selectedIndex);
         });
     }
 
@@ -491,7 +543,8 @@ public class McpServerPreferencePage extends PreferencePage implements IWorkbenc
      */
     public void showServerDetails( McpServerDescriptor serverDescriptor )
     {
-        uiSync.asyncExec( () -> {
+        updatePage( () -> {
+            shownServer = serverDescriptor;
             nameText.setText( serverDescriptor.name() );
             commandText.setText( serverDescriptor.command() );
 
@@ -507,7 +560,8 @@ public class McpServerPreferencePage extends PreferencePage implements IWorkbenc
      */
     public void clearServerDetails()
     {
-        uiSync.asyncExec( () -> {
+        updatePage( () -> {
+            shownServer = null;
             nameText.setText( "" );
             commandText.setText( "" );
 
@@ -524,7 +578,7 @@ public class McpServerPreferencePage extends PreferencePage implements IWorkbenc
 
     public void showToolList( List<String> allTools, List<String> excludedTools )
     {
-        uiSync.asyncExec( () -> {
+        updatePage( () -> {
             toolTableViewer.setInput( allTools );
             for ( String tool : allTools )
             {
@@ -551,7 +605,7 @@ public class McpServerPreferencePage extends PreferencePage implements IWorkbenc
      */
     public void setDetailsEditable( boolean editable )
     {
-        uiSync.asyncExec( () -> {
+        updatePage( () -> {
             // Enable/disable all form controls
             nameLabel.setEnabled(editable);
             nameText.setEnabled(editable);
@@ -585,7 +639,7 @@ public class McpServerPreferencePage extends PreferencePage implements IWorkbenc
      */
     public void clearServerSelection()
     {
-        uiSync.asyncExec( () -> {
+        updatePage( () -> {
             serverTable.deselectAll();
         } );
     }
@@ -598,7 +652,7 @@ public class McpServerPreferencePage extends PreferencePage implements IWorkbenc
      */
     public void showError( String message )
     {
-        uiSync.asyncExec( () -> {
+        updatePage( () -> {
             MessageDialog.openError( getShell(), "Error", message );
         } );
     }

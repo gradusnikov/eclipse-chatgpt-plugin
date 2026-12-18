@@ -5,11 +5,11 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -45,7 +45,8 @@ import jakarta.inject.Singleton;
 @Singleton
 public class InMemoryMcpClientRetistry
 {
-    private Map<String, McpSyncClient> clients = new HashMap<>();
+    // Read by the chat while a restart in the background replaces the clients.
+    private final Map<String, McpSyncClient> clients = new ConcurrentHashMap<>();
 
     private List<McpSyncServer>        servers = new ArrayList<>();
 

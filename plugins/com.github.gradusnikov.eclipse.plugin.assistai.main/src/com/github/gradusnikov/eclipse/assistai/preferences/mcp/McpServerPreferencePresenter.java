@@ -17,7 +17,6 @@ import org.eclipse.e4.core.di.annotations.Creatable;
 import com.github.gradusnikov.eclipse.assistai.mcp.McpServerDescriptor;
 import com.github.gradusnikov.eclipse.assistai.mcp.McpServerDescriptor.McpServerDescriptorWithStatus;
 import com.github.gradusnikov.eclipse.assistai.mcp.McpServerDescriptor.Status;
-import com.github.gradusnikov.eclipse.assistai.mcp.http.HttpMcpServerRegistry;
 import com.github.gradusnikov.eclipse.assistai.mcp.local.InMemoryMcpClientRetistry;
 import com.github.gradusnikov.eclipse.assistai.mcp.McpServerRepository;
 
@@ -34,7 +33,7 @@ public class McpServerPreferencePresenter
 
     private static final int MCP_SERVER_PING_TIMEOUT_SECONDS = 1;
     private final InMemoryMcpClientRetistry clientRetistry;
-    private final HttpMcpServerRegistry httpMcpServerRegistry;
+    private final McpServerRestarter serverRestarter;
     private final McpServerRepository mcpServerRepository;
     private final ILog logger;
     
@@ -42,18 +41,18 @@ public class McpServerPreferencePresenter
 
     @Inject
     public McpServerPreferencePresenter( InMemoryMcpClientRetistry mcpClientRetistry,
-                                         HttpMcpServerRegistry httpMcpServerRegistry,
+                                         McpServerRestarter serverRestarter,
                                          McpServerRepository mcpServerRepository,
                                          ILog logger
                                          )
     {
         Objects.requireNonNull( mcpClientRetistry );
-        Objects.requireNonNull( httpMcpServerRegistry );
+        Objects.requireNonNull( serverRestarter );
         Objects.requireNonNull( mcpServerRepository );
         Objects.requireNonNull( logger );
         
         this.clientRetistry = mcpClientRetistry;
-        this.httpMcpServerRegistry = httpMcpServerRegistry;
+        this.serverRestarter = serverRestarter;
         this.mcpServerRepository = mcpServerRepository;
         this.logger = logger;
     }
@@ -156,6 +155,7 @@ public class McpServerPreferencePresenter
                 servers.remove( selectedIndex );
                 mcpServerRepository.save( servers );
                 restartServers();
+                view.clearServerSelection();
                 view.showServers( getServersWithStatus() );
                 view.clearServerDetails();
                 view.setDetailsEditable( false );
@@ -171,9 +171,12 @@ public class McpServerPreferencePresenter
      * @param selectedIndex
      *            the index of the server to save or -1 to add a new one
      * @param updatedServerStub
-     *            the updated server data
+     *            the updated server data. Whether the server is enabled and which of its
+     *            tools are not is edited elsewhere on the page, so for an existing server
+     *            both are kept as stored
+     * @return false if the server was not saved, and the user told why
      */
-    public void saveServer( int selectedIndex, McpServerDescriptor updatedServerStub )
+    public boolean saveServer( int selectedIndex, McpServerDescriptor updatedServerStub )
     {
         List<McpServerDescriptor> storedDescriptors = mcpServerRepository.listStoredServers();
 
@@ -186,20 +189,27 @@ public class McpServerPreferencePresenter
         if ( nameExists )
         {
             view.showError( "Server name must be unique" );
-            return;
+            return false;
         }
 
         String uid;
+        boolean enabled;
+        List<String> excludedTools;
         Consumer<McpServerDescriptor> update;
 
         if ( selectedIndex >= 0 && selectedIndex < storedDescriptors.size() )
         {
-            uid = storedDescriptors.get( selectedIndex ).uid();
+            McpServerDescriptor stored = storedDescriptors.get( selectedIndex );
+            uid = stored.uid();
+            enabled = stored.enabled();
+            excludedTools = stored.excludedTools();
             update = server -> storedDescriptors.set( selectedIndex, server );
         }
         else
         {
             uid = UUID.randomUUID().toString();
+            enabled = updatedServerStub.enabled();
+            excludedTools = updatedServerStub.excludedTools();
             update = server -> storedDescriptors.add( server );
         }
 
@@ -207,15 +217,17 @@ public class McpServerPreferencePresenter
                                                                updatedServerStub.name(), 
                                                                updatedServerStub.command(),
                                                                updatedServerStub.environmentVariables(), 
-                                                               updatedServerStub.enabled(), 
+                                                               enabled, 
                                                                false,
-                                                               updatedServerStub.excludedTools() );
+                                                               excludedTools );
 
         update.accept( toStore );
         mcpServerRepository.save( storedDescriptors );
         restartServers();
+        view.clearServerSelection();
         view.showServers( getServersWithStatus() );
         view.clearServerDetails();
+        return true;
     }
 
     /**
@@ -272,8 +284,8 @@ public class McpServerPreferencePresenter
 
     private void restartServers()
     {
-        clientRetistry.restart();
-        httpMcpServerRegistry.restart();
+        // Reported once the servers are back: until then every status would read FAILED.
+        serverRestarter.restartAll( () -> view.showServers( getServersWithStatus() ) );
     }
 
     /**
@@ -296,6 +308,7 @@ public class McpServerPreferencePresenter
     {
         mcpServerRepository.setToDefault();
         restartServers();
+        view.clearServerSelection();
         view.showServers( getServersWithStatus() );
         view.clearServerDetails();
         view.setDetailsEditable( false );

@@ -25,7 +25,7 @@ import jakarta.inject.Singleton;
 
 @Creatable
 @Singleton
-class McpServerBuiltins
+public class McpServerBuiltins
 {
     
     public static final Class<?>[] BUILT_IN_MCP_SERVERS = {

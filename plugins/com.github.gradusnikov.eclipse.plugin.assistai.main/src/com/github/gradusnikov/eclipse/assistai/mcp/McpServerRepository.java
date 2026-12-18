@@ -11,6 +11,7 @@ import org.eclipse.e4.core.di.annotations.Creatable;
 import org.eclipse.jface.preference.IPreferenceStore;
 
 import com.github.gradusnikov.eclipse.assistai.Activator;
+import com.github.gradusnikov.eclipse.assistai.mcp.annotations.Tool;
 import com.github.gradusnikov.eclipse.assistai.preferences.PreferenceConstants;
 import com.github.gradusnikov.eclipse.assistai.preferences.mcp.McpServerDescriptorUtilities;
 
@@ -93,9 +94,13 @@ public class McpServerRepository
         try
         {
             Class<?> clazz = findImplementation( serverName );
-            return Stream.of( clazz.getDeclaredMethods() )
-                    .filter( m -> m.isAnnotationPresent( com.github.gradusnikov.eclipse.assistai.mcp.annotations.Tool.class ) )
-                    .map( m -> m.getAnnotation( com.github.gradusnikov.eclipse.assistai.mcp.annotations.Tool.class ).name() )
+            List<Tool> tools = toolsOf( clazz );
+            // A server with long running tools also gets the ones that follow an operation.
+            Stream<Tool> operationTools = tools.stream().anyMatch( Tool::longExecution )
+                    ? toolsOf( McpServerFactory.OperationTools.class ).stream()
+                    : Stream.empty();
+            return Stream.concat( tools.stream(), operationTools )
+                    .map( Tool::name )
                     .sorted()
                     .collect( Collectors.toList() );
         }
@@ -103,5 +108,13 @@ public class McpServerRepository
         {
             return Collections.emptyList();
         }
+    }
+
+    private static List<Tool> toolsOf( Class<?> clazz )
+    {
+        return Stream.of( clazz.getDeclaredMethods() )
+                .map( method -> method.getAnnotation( Tool.class ) )
+                .filter( Objects::nonNull )
+                .toList();
     }
 }
