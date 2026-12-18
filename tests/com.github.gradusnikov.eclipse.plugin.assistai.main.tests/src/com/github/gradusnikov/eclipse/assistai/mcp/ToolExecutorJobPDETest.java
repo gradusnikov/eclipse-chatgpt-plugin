@@ -28,24 +28,50 @@ import org.eclipse.core.runtime.jobs.IJobChangeEvent;
 import org.eclipse.core.runtime.jobs.IJobChangeListener;
 import org.eclipse.core.runtime.jobs.Job;
 import org.eclipse.core.runtime.jobs.JobChangeAdapter;
+import org.eclipse.jface.preference.IPreferenceStore;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import com.github.gradusnikov.eclipse.assistai.Activator;
 import com.github.gradusnikov.eclipse.assistai.mcp.annotations.McpServer;
 import com.github.gradusnikov.eclipse.assistai.mcp.annotations.Tool;
 import com.github.gradusnikov.eclipse.assistai.mcp.operations.Operation;
 import com.github.gradusnikov.eclipse.assistai.mcp.operations.OperationContext;
 import com.github.gradusnikov.eclipse.assistai.mcp.operations.OperationRegistry;
 import com.github.gradusnikov.eclipse.assistai.mcp.operations.OperationState;
+import com.github.gradusnikov.eclipse.assistai.preferences.PreferenceConstants;
 
 /**
  * A long execution tool runs as an Eclipse job, so the Progress view shows it with
  * its progress and can cancel it. These tests pin down that the job is there, that
  * progress and cancellation flow both ways, and that the caller's future behaves
  * exactly as it did when the tool ran on a plain executor thread.
+ * <p>
+ * Running as a job is opt-in. Most tests force it on; the ones at the end check that
+ * the preference is off by default and that a long tool then runs as it always did.
  */
 public class ToolExecutorJobPDETest
 {
     private final OperationRegistry registry = new OperationRegistry();
+
+    @BeforeEach
+    public void runOperationsAsJobs()
+    {
+        ToolExecutor.setProgressViewJobs( () -> true );
+    }
+
+    @AfterEach
+    public void restorePreference()
+    {
+        ToolExecutor.setProgressViewJobs( null );
+        preferenceStore().setToDefault( PreferenceConstants.ASSISTAI_MCP_PROGRESS_VIEW_JOBS );
+    }
+
+    private static IPreferenceStore preferenceStore()
+    {
+        return Activator.getDefault().getPreferenceStore();
+    }
 
     @McpServer( name = "job-test-server" )
     public static class JobTools
@@ -319,6 +345,69 @@ public class ToolExecutorJobPDETest
         String name = ToolExecutor.jobName( "runTests", longLabel );
         assertEquals( "runTests: ".length() + ToolExecutor.MAX_JOB_LABEL, name.length() );
         assertTrue( name.endsWith( "\u2026" ) );
+    }
+
+    @Test
+    public void runningAsJobsIsOffByDefault()
+    {
+        assertFalse( preferenceStore().getDefaultBoolean( PreferenceConstants.ASSISTAI_MCP_PROGRESS_VIEW_JOBS ) );
+        assertFalse( preferenceStore().getBoolean( PreferenceConstants.ASSISTAI_MCP_PROGRESS_VIEW_JOBS ) );
+    }
+
+    @Test
+    public void withThePreferenceOffALongToolRunsWithoutAJob() throws Exception
+    {
+        ToolExecutor.setProgressViewJobs( null );
+        JobTools tools = new JobTools();
+        Operation operation = start( tools, "blockingTool", "target=no-job" );
+        try
+        {
+            assertTrue( tools.started.await( 10, TimeUnit.SECONDS ) );
+            assertNull( findJob( "blockingTool: target=no-job" ) );
+            assertNull( tools.currentJob.get(), "the tool body runs on a plain tool thread" );
+            assertEquals( "waiting for release", operation.getProgress() );
+        }
+        finally
+        {
+            tools.release.countDown();
+        }
+        assertEquals( "released", operation.getFuture().get( 10, TimeUnit.SECONDS ) );
+        waitFor( () -> operation.getState() == OperationState.COMPLETED );
+    }
+
+    @Test
+    public void withThePreferenceOffCancelStillStopsTheTool() throws Exception
+    {
+        ToolExecutor.setProgressViewJobs( null );
+        JobTools tools = new JobTools();
+        Operation operation = start( tools, "blockingTool", "target=no-job-cancel" );
+        assertTrue( tools.started.await( 10, TimeUnit.SECONDS ) );
+        assertNull( findJob( "blockingTool: target=no-job-cancel" ) );
+
+        registry.cancelOperation( operation.getId() );
+
+        waitFor( () -> operation.getState() == OperationState.CANCELLED );
+        waitFor( tools.interrupted::get );
+    }
+
+    @Test
+    public void thePreferenceIsReadAtEachCall() throws Exception
+    {
+        ToolExecutor.setProgressViewJobs( null );
+        preferenceStore().setValue( PreferenceConstants.ASSISTAI_MCP_PROGRESS_VIEW_JOBS, true );
+        JobTools tools = new JobTools();
+        Operation operation = start( tools, "blockingTool", "target=preference-on" );
+        try
+        {
+            assertTrue( tools.started.await( 10, TimeUnit.SECONDS ) );
+            assertTrue( findJob( "blockingTool: target=preference-on" ) != null );
+            assertTrue( tools.currentJob.get() != null );
+        }
+        finally
+        {
+            tools.release.countDown();
+        }
+        assertEquals( "released", operation.getFuture().get( 10, TimeUnit.SECONDS ) );
     }
 
     private static Throwable rootCause( Throwable error )

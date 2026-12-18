@@ -18,6 +18,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
 import org.eclipse.core.runtime.IProgressMonitor;
@@ -26,6 +27,10 @@ import org.eclipse.core.runtime.Status;
 import org.eclipse.core.runtime.jobs.IJobChangeEvent;
 import org.eclipse.core.runtime.jobs.Job;
 import org.eclipse.core.runtime.jobs.JobChangeAdapter;
+import org.eclipse.jface.preference.IPreferenceStore;
+
+import com.github.gradusnikov.eclipse.assistai.Activator;
+import com.github.gradusnikov.eclipse.assistai.preferences.PreferenceConstants;
 
 import com.github.gradusnikov.eclipse.assistai.mcp.operations.Operation;
 import com.github.gradusnikov.eclipse.assistai.mcp.operations.OperationContext;
@@ -55,6 +60,12 @@ public class ToolExecutor
 
     /** Longest operation label put in a job name; the Progress view shows one line. */
     static final int MAX_JOB_LABEL = 80;
+
+    /**
+     * Whether an operation runs as a {@link ToolJob}. Asked at every call, so the
+     * preference applies to the next tool call; replaceable so tests can force it.
+     */
+    private static volatile BooleanSupplier progressViewJobs = ToolExecutor::progressViewJobsFromPreferences;
 
     Object functions;
     
@@ -91,11 +102,12 @@ public class ToolExecutor
      * {@link OperationContext} to publish progress, attach output or register a cancel
      * hook, without any of them having to take it as a parameter.
      * <p>
-     * An operation runs as an Eclipse {@link Job} rather than on the plain tool pool:
-     * the Progress view lists only jobs, so a build or test run started over MCP was
-     * otherwise invisible there, with no progress and no way to cancel it. A call
-     * without an operation is short and stays on the tool pool, which also keeps the
-     * calls that poll or cancel operations reachable when every job worker is busy.
+     * When the preference {@link PreferenceConstants#ASSISTAI_MCP_PROGRESS_VIEW_JOBS}
+     * is on, an operation runs as an Eclipse {@link Job} rather than on the plain tool
+     * pool: the Progress view lists only jobs, so a build or test run started over MCP
+     * is otherwise invisible there, with no progress and no way to cancel it. A call
+     * without an operation is short and always stays on the tool pool, which also keeps
+     * the calls that poll or cancel operations reachable when every job worker is busy.
      */
     public CompletableFuture<Object> call( String name, Map<String, Object> args, Operation operation )
     {
@@ -104,11 +116,53 @@ public class ToolExecutor
         validateArguments( name, method, safeArgs );
         Object[] argValues = mapArguments( method, safeArgs );
         Supplier<Object> body = () -> invokeMethod( method, argValues );
-        if ( operation == null )
+        if ( operation != null && progressViewJobs.getAsBoolean() )
         {
-            return CompletableFuture.supplyAsync( body, TOOL_EXECUTOR );
+            return runAsJob( name, operation, body );
         }
-        return runAsJob( name, operation, body );
+        Supplier<Object> task = operation == null ? body : () -> {
+            // The worker has to be reachable for cancellation to interrupt it.
+            operation.attachWorkerThread( Thread.currentThread() );
+            try
+            {
+                return OperationContext.callWith( operation, body );
+            }
+            finally
+            {
+                operation.attachWorkerThread( null );
+                // Do not leave a pending interrupt on a pooled thread.
+                Thread.interrupted();
+            }
+        };
+        CompletableFuture<Object> future = CompletableFuture.supplyAsync( task, TOOL_EXECUTOR );
+        return future;
+    }
+
+    /**
+     * The preference {@link PreferenceConstants#ASSISTAI_MCP_PROGRESS_VIEW_JOBS}, off
+     * when there is no preference store to ask (outside a running plug-in).
+     */
+    private static boolean progressViewJobsFromPreferences()
+    {
+        try
+        {
+            Activator activator = Activator.getDefault();
+            IPreferenceStore store = activator == null ? null : activator.getPreferenceStore();
+            return store != null && store.getBoolean( PreferenceConstants.ASSISTAI_MCP_PROGRESS_VIEW_JOBS );
+        }
+        catch ( RuntimeException e )
+        {
+            return false;
+        }
+    }
+
+    /**
+     * Forces whether operations run as jobs, or restores the preference with
+     * {@code null}. For tests.
+     */
+    static void setProgressViewJobs( BooleanSupplier supplier )
+    {
+        progressViewJobs = supplier != null ? supplier : ToolExecutor::progressViewJobsFromPreferences;
     }
 
     /**

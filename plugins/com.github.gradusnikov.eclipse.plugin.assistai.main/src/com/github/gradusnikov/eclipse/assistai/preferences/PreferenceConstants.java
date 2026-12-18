@@ -25,6 +25,8 @@ public class PreferenceConstants
     public static final String ASSISTAI_MCP_CONFIRMATION_POLICY = "AssistAIMcpConfirmationPolicy";
     // Seconds to wait for the user to answer a confirmation before refusing the call.
     public static final String ASSISTAI_MCP_CONFIRMATION_TIMEOUT_SECONDS = "AssistAIMcpConfirmationTimeoutSeconds";
+    // Whether long execution MCP tools run as Eclipse jobs, shown in the Progress view.
+    public static final String ASSISTAI_MCP_PROGRESS_VIEW_JOBS = "AssistAIMcpProgressViewJobs";
 
     // Code Completion preferences
     public static final String ASSISTAI_COMPLETION_ENABLED = "AssistAICompletionEnabled";
