@@ -173,14 +173,24 @@ public class ModernTasksPDETest
         assertNotNull( created.get( "createdAt" ) );
         assertNotNull( created.get( "ttlMs" ) );
         assertNotNull( created.get( "pollIntervalMs" ) );
+        // The operation behind the task, for getOperationStatus and cancelOperation:
+        // in _meta, at the head of the task id, and in the status line.
+        String operationId = (String) ( (Map<String, Object>) created.get( "_meta" ) ).get( TasksFeature.META_OPERATION_ID );
+        assertTrue( operationId.matches( "op-\\d+" ), operationId );
+        assertTrue( taskId.startsWith( operationId + "-" ), taskId );
+        assertTrue( ( (String) created.get( "statusMessage" ) ).contains( operationId ), (String) created.get( "statusMessage" ) );
 
-        assertEquals( TaskStore.WORKING, ok( call( server, TasksFeature.METHOD_GET, Map.of( "taskId", taskId ), WITH_TASKS ) ).get( "status" ) );
+        var working = ok( call( server, TasksFeature.METHOD_GET, Map.of( "taskId", taskId ), WITH_TASKS ) );
+        assertEquals( TaskStore.WORKING, working.get( "status" ) );
+        assertEquals( operationId, ( (Map<String, Object>) working.get( "_meta" ) ).get( TasksFeature.META_OPERATION_ID ) );
 
         GATES.get( "b" ).countDown();
         var ended = pollUntilEnded( server, taskId );
         assertEquals( TaskStore.COMPLETED, ended.get( "status" ) );
         assertEquals( "complete", ended.get( "resultType" ) );
         assertEquals( "done b", text( (Map<String, Object>) ended.get( "result" ) ) );
+        assertEquals( operationId, ( (Map<String, Object>) ended.get( "_meta" ) ).get( TasksFeature.META_OPERATION_ID ) );
+        assertTrue( ( (String) ended.get( "statusMessage" ) ).contains( operationId ), (String) ended.get( "statusMessage" ) );
     }
 
     @Test

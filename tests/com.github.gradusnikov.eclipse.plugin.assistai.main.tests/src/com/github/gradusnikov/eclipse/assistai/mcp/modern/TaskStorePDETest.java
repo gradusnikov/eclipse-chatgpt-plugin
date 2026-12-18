@@ -1,6 +1,7 @@
 package com.github.gradusnikov.eclipse.assistai.mcp.modern;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Duration;
@@ -51,6 +52,35 @@ public class TaskStorePDETest
     private static TaskStore store( TestClock clock )
     {
         return new TaskStore( new JacksonMcpJsonMapperSupplier().get(), clock );
+    }
+
+    /**
+     * A client may show only the task: its id and every status line still name the
+     * operation, and the id stays unguessable.
+     */
+    @Test
+    public void everyViewOfATaskNamesItsOperation()
+    {
+        var store = store( new TestClock() );
+        var work = start();
+        String opId = work.operation().getId();
+        String id = store.create( "s", work.operation(), work.result() );
+        String other = store.create( "s", work.operation(), work.result() );
+
+        assertTrue( id.startsWith( opId + "-" ), id );
+        assertNotEquals( id, other, "the random part keeps ids apart, even for one operation" );
+        var running = store.get( "s", id ).orElseThrow();
+        assertEquals( opId, running.operationId() );
+        assertEquals( "Running as " + opId, running.statusMessage() );
+
+        work.operation().setProgress( "Launching" );
+        assertEquals( opId + ": Launching", store.get( "s", id ).orElseThrow().statusMessage() );
+
+        work.work().complete( "done" );
+        var ended = store.get( "s", id ).orElseThrow();
+        assertEquals( TaskStore.COMPLETED, ended.status() );
+        assertEquals( opId, ended.operationId() );
+        assertTrue( ended.statusMessage().contains( opId ), ended.statusMessage() );
     }
 
     @Test

@@ -41,6 +41,9 @@ public final class TasksFeature implements McpFeature
     /** The {@code resultType} of a task handle returned from {@code tools/call}. */
     public static final String RESULT_TYPE_TASK = "task";
 
+    /** The {@code _meta} key naming the operation behind a task. */
+    public static final String META_OPERATION_ID = "operationId";
+
     private static final TypeRef<Map<String, Object>> MAP = new TypeRef<>()
     {
     };
@@ -72,7 +75,8 @@ public final class TasksFeature implements McpFeature
         static CreateTaskResult of( TaskStore.TaskView task )
         {
             return new CreateTaskResult( task.taskId(), task.status(), task.statusMessage(), task.createdAt().toString(),
-                    task.lastUpdatedAt().toString(), TaskStore.RETENTION.toMillis(), TaskStore.POLL_INTERVAL_MS, RESULT_TYPE_TASK, null );
+                    task.lastUpdatedAt().toString(), TaskStore.RETENTION.toMillis(), TaskStore.POLL_INTERVAL_MS, RESULT_TYPE_TASK,
+                    TasksFeature.meta( task ) );
         }
     }
 
@@ -168,7 +172,17 @@ public final class TasksFeature implements McpFeature
         TaskStore.TaskView task = store.get( server, taskId )
                 .orElseThrow( () -> McpException.invalidParams( "Unknown task: " + taskId, Map.of( "taskId", taskId ) ) );
         return new GetTaskResult( task.taskId(), task.status(), task.statusMessage(), task.createdAt().toString(), task.lastUpdatedAt().toString(),
-                TaskStore.RETENTION.toMillis(), TaskStore.POLL_INTERVAL_MS, task.result(), task.error(), McpSchema.ResultType.COMPLETE, null );
+                TaskStore.RETENTION.toMillis(), TaskStore.POLL_INTERVAL_MS, task.result(), task.error(), McpSchema.ResultType.COMPLETE, meta( task ) );
+    }
+
+    /**
+     * @return the {@code _meta} of a task reply: the {@value #META_OPERATION_ID} of the
+     *         operation doing the work, for {@code getOperationStatus} and
+     *         {@code cancelOperation}
+     */
+    static Map<String, Object> meta( TaskStore.TaskView task )
+    {
+        return Map.of( META_OPERATION_ID, task.operationId() );
     }
 
     private static void checkNameHeader( McpRequestContext ctx, String taskId )
