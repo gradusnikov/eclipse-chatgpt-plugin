@@ -8,24 +8,6 @@ public class PreferenceConstants
     public static final String ASSISTAI_CHAT_MODEL = "AssistaAISelectedModel";
     public static final String ASSISTAI_DEFINED_MODELS = "AssistAIDefinedModels";
     
-    // MCP Server preferences
-    public static final String ASSISTAI_DEFINED_MCP_SERVERS = "AssistAIDefinedMCPServers";
-    public static final String ASSISTAI_SELECTED_MCP_SERVER = "AssistAISelectedMCPServer";
-    
-    // MCP Http
-    public static final String ASSISTAI_MCP_HTTP_HOSTNAME = "AssistAIMcpHttpHostname";
-    public static final String ASSISTAI_MCP_HTTP_PORT = "AssistAIMcpHttpPort";
-    public static final String ASSISTAI_MCP_HTTP_AUTH_TOKEN = "AssistAIMcpHttpToken";
-    // Marks that the auth token has been auto-generated once. Without this, an
-    // intentionally cleared (empty) token would be regenerated on every startup.
-    public static final String ASSISTAI_MCP_HTTP_AUTH_TOKEN_INITIALIZED = "AssistAIMcpHttpTokenInitialized";
-    public static final String ASSISTAI_MCP_HTTP_ENABLED = "AssistAIMcpHttpEnabled";
-    public static final String ASSISTAI_MCP_HTTP_TOOL_PREFIX = "AssistAIMcpHttpToolPrefix";
-    // How tools declaring @Tool(confirm=...) are confirmed: a ConfirmationPolicy name.
-    public static final String ASSISTAI_MCP_CONFIRMATION_POLICY = "AssistAIMcpConfirmationPolicy";
-    // Seconds to wait for the user to answer a confirmation before refusing the call.
-    public static final String ASSISTAI_MCP_CONFIRMATION_TIMEOUT_SECONDS = "AssistAIMcpConfirmationTimeoutSeconds";
-
     // Code Completion preferences
     public static final String ASSISTAI_COMPLETION_ENABLED = "AssistAICompletionEnabled";
     public static final String ASSISTAI_COMPLETION_MODEL = "AssistAICompletionModel";
@@ -34,11 +16,4 @@ public class PreferenceConstants
     
     // Default hotkey: Alt+/ (cross-platform friendly)
     public static final String ASSISTAI_COMPLETION_HOTKEY_DEFAULT = "Alt+/";
-
-    // AI Ignore preferences
-    public static final String ASSISTAI_IGNORE_FILENAME = "AssistAIIgnoreFilename";
-    public static final String ASSISTAI_GLOBAL_EXCLUDE_PATTERNS = "AssistAIGlobalExcludePatterns";
-
-    // Memory store preferences
-    public static final String ASSISTAI_MEMORY_STORE_PROJECT = "AssistAIMemoryStoreProject";
 }

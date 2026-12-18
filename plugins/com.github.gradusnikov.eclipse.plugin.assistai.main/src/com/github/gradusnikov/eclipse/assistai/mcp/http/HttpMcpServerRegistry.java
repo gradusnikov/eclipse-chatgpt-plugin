@@ -19,6 +19,7 @@ import org.eclipse.e4.ui.workbench.lifecycle.PostWorkbenchClose;
 import com.github.gradusnikov.eclipse.assistai.mcp.McpServerDescriptor;
 import com.github.gradusnikov.eclipse.assistai.mcp.McpServerFactory;
 import com.github.gradusnikov.eclipse.assistai.mcp.McpServerRepository;
+import com.github.gradusnikov.eclipse.assistai.mcp.McpServerRestarter;
 import com.github.gradusnikov.eclipse.assistai.mcp.modern.ModernMcpServerFactory;
 
 import io.modelcontextprotocol.json.jackson2.JacksonMcpJsonMapperSupplier;
@@ -64,6 +65,8 @@ public class HttpMcpServerRegistry
     private final List<McpSyncServer> servers;
     private final ArrayList<String> endpoints;
 
+    private final McpServerRestarter restarter;
+
     private Tomcat tomcat;
 
     private JacksonMcpJsonMapperSupplier jsonMapperSupplier;
@@ -91,6 +94,7 @@ public class HttpMcpServerRegistry
         this.servers = new ArrayList<>();
         this.endpoints = new ArrayList<>();
         this.jsonMapperSupplier = new JacksonMcpJsonMapperSupplier();
+        this.restarter = new McpServerRestarter( "Restarting the MCP HTTP servers", this::restart, McpServerRestarter.DELAY_MILLIS, logger );
 
     }
     
@@ -232,6 +236,12 @@ public class HttpMcpServerRegistry
     public boolean isRunning()
     {
         return tomcat != null && LifecycleState.STARTED.equals( tomcat.getServer().getState() );
+    }
+
+    /** Restarts in the background, once for several changes made shortly after each other. */
+    public void restartLater()
+    {
+        restarter.restart();
     }
 
     public void restart()

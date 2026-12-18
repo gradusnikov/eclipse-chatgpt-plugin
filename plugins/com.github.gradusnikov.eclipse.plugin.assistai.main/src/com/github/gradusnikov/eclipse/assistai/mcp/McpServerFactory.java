@@ -13,6 +13,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
+import java.util.function.Supplier;
 
 import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.eclipse.core.runtime.ILog;
@@ -30,8 +31,8 @@ import com.github.gradusnikov.eclipse.assistai.mcp.operations.Operation;
 import com.github.gradusnikov.eclipse.assistai.mcp.operations.OperationRegistry;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.OperationStatusResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.skills.SkillRepository;
-import com.github.gradusnikov.eclipse.assistai.models.ModelApiDescriptor;
-import com.github.gradusnikov.eclipse.assistai.models.ModelApiDescriptorRepository;
+import com.github.gradusnikov.eclipse.assistai.Activator;
+import com.github.gradusnikov.eclipse.assistai.preferences.mcp.McpPreferenceConstants;
 
 import io.modelcontextprotocol.json.McpJsonMapper;
 import io.modelcontextprotocol.json.jackson2.JacksonMcpJsonMapperSupplier;
@@ -55,28 +56,29 @@ public class McpServerFactory
 
     private final OperationRegistry operationRegistry;
 
-    private final ModelApiDescriptorRepository modelApiDescriptorRepository;
-
-    private final ToolResponseFormat fallbackResponseFormat;
+    private final Supplier<ToolResponseFormat> responseFormat;
 
     private final ConfirmationGate confirmationGate;
 
     /**
-     * Creates a factory that obtains the response format from the active model.
+     * Creates a factory whose servers use the response format set for the HTTP servers.
      *
      * @param logger                       The plug-in logger
      * @param operationRegistry            The registry for long-running operations
-     * @param modelApiDescriptorRepository The repository containing the active model configuration
      * @param confirmationGate             Decides whether tools declaring a confirmation may run
      */
     @Inject
-    public McpServerFactory( ILog logger, OperationRegistry operationRegistry, ModelApiDescriptorRepository modelApiDescriptorRepository,
+    public McpServerFactory( ILog logger, OperationRegistry operationRegistry, ConfirmationGate confirmationGate )
+    {
+        this( logger, operationRegistry, McpServerFactory::responseFormatFromPreferences, confirmationGate );
+    }
+
+    private McpServerFactory( ILog logger, OperationRegistry operationRegistry, Supplier<ToolResponseFormat> responseFormat,
             ConfirmationGate confirmationGate )
     {
         this.logger = logger;
         this.operationRegistry = operationRegistry;
-        this.modelApiDescriptorRepository = modelApiDescriptorRepository;
-        this.fallbackResponseFormat = ToolResponseFormat.PLAIN;
+        this.responseFormat = responseFormat;
         this.confirmationGate = confirmationGate == null ? new ConfirmationGate() : confirmationGate;
     }
 
@@ -114,11 +116,23 @@ public class McpServerFactory
      */
     public McpServerFactory( ILog logger, OperationRegistry operationRegistry, ToolResponseFormat responseFormat, ConfirmationGate confirmationGate )
     {
-        this.logger = logger;
-        this.operationRegistry = operationRegistry;
-        this.modelApiDescriptorRepository = null;
-        this.fallbackResponseFormat = responseFormat == null ? ToolResponseFormat.PLAIN : responseFormat;
-        this.confirmationGate = confirmationGate == null ? new ConfirmationGate() : confirmationGate;
+        this( logger, operationRegistry, () -> responseFormat, confirmationGate );
+    }
+
+    /**
+     * @param format looked up whenever a server is built or a result created
+     * @return a factory like this one, whose servers represent results in that format
+     */
+    public McpServerFactory withResponseFormat( Supplier<ToolResponseFormat> format )
+    {
+        return new McpServerFactory( logger, operationRegistry, format, confirmationGate );
+    }
+
+    private static ToolResponseFormat responseFormatFromPreferences()
+    {
+        Activator activator = Activator.getDefault();
+        return activator == null ? ToolResponseFormat.PLAIN
+                : ToolResponseFormat.parse( activator.getPreferenceStore().getString( McpPreferenceConstants.ASSISTAI_MCP_RESPONSE_FORMAT ) );
     }
 
     private McpSchema.Implementation createImplementationInfo( Object serverImplementation )
@@ -574,18 +588,11 @@ public class McpServerFactory
     }
 
     /**
-     * Resolves the response format configured for the active model.
-     *
-     * @return The active model's format, or the configured fallback
+     * @return the format to use now, plain text if none is known
      */
     private ToolResponseFormat currentResponseFormat()
     {
-        if ( modelApiDescriptorRepository == null )
-        {
-            return fallbackResponseFormat;
-        }
-        ModelApiDescriptor model = modelApiDescriptorRepository.getChatModelInUse();
-        return model == null ? fallbackResponseFormat : model.toolResponseFormat();
+        return Objects.requireNonNullElse( responseFormat.get(), ToolResponseFormat.PLAIN );
     }
 
     private void addResultContent( McpSchema.CallToolResult.Builder builder, Object result )

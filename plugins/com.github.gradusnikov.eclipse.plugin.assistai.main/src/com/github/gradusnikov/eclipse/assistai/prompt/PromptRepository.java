@@ -9,7 +9,7 @@ import org.eclipse.core.runtime.ILog;
 import org.eclipse.e4.core.di.annotations.Creatable;
 import org.eclipse.jface.preference.IPreferenceStore;
 
-import com.github.gradusnikov.eclipse.assistai.Activator;
+import com.github.gradusnikov.eclipse.assistai.chat.ChatPlugin;
 
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
@@ -30,7 +30,7 @@ public class PromptRepository
 
     public IPreferenceStore getPreferenceStore()
     {
-        return Activator.getDefault().getPreferenceStore();
+        return ChatPlugin.getDefault().getPreferenceStore();
     }
 
     public String getPrompt( Prompts prompt )

@@ -50,4 +50,22 @@ public enum ToolResponseFormat
         }
         return PLAIN;
     }
+
+    /**
+     * Reads a stored preference value.
+     *
+     * @param name the name of a constant
+     * @return the constant, or {@link #PLAIN} for anything else
+     */
+    public static ToolResponseFormat parse( String name )
+    {
+        for ( ToolResponseFormat format : values() )
+        {
+            if ( format.name().equals( name ) )
+            {
+                return format;
+            }
+        }
+        return PLAIN;
+    }
 }

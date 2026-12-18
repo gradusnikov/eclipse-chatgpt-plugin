@@ -6,9 +6,7 @@ import org.eclipse.e4.core.contexts.ContextInjectionFactory;
 import org.eclipse.e4.core.contexts.IEclipseContext;
 import org.eclipse.jface.preference.BooleanFieldEditor;
 import org.eclipse.jface.preference.ComboFieldEditor;
-import org.eclipse.jface.preference.DirectoryFieldEditor;
 import org.eclipse.jface.preference.FieldEditorPreferencePage;
-import org.eclipse.jface.preference.FileFieldEditor;
 import org.eclipse.jface.preference.IntegerFieldEditor;
 import org.eclipse.jface.preference.StringFieldEditor;
 import org.eclipse.swt.SWT;
@@ -20,7 +18,7 @@ import org.eclipse.swt.widgets.Group;
 import org.eclipse.ui.IWorkbench;
 import org.eclipse.ui.IWorkbenchPreferencePage;
 
-import com.github.gradusnikov.eclipse.assistai.Activator;
+import com.github.gradusnikov.eclipse.assistai.chat.ChatPlugin;
 import com.github.gradusnikov.eclipse.assistai.models.ModelApiDescriptorRepository;
 import com.github.gradusnikov.eclipse.assistai.preferences.PreferenceConstants;
 
@@ -33,8 +31,8 @@ public class ModelPreferencePage extends FieldEditorPreferencePage implements IW
     public ModelPreferencePage()
     {
         super( GRID );
-        setPreferenceStore( Activator.getDefault().getPreferenceStore() );
-        setDescription( "AssistAI Settings" );
+        setPreferenceStore( ChatPlugin.getDefault().getPreferenceStore() );
+        setDescription( "The models used by the chat and for code completion" );
     }
 
 
@@ -133,23 +131,9 @@ public class ModelPreferencePage extends FieldEditorPreferencePage implements IW
         hotkeyEditor.setEmptyStringAllowed(false);
         addField( hotkeyEditor );
         
-        // --- Memory Store Section ---
-        Group memoryGroup = createGroup(parent, "Memory Store");
-        Composite memoryComposite = createGroupComposite(memoryGroup);
-        
-        FileFieldEditor memoryFileEditor = new FileFieldEditor(
-            PreferenceConstants.ASSISTAI_MEMORY_STORE_PROJECT,
-            "&File:",
-            memoryComposite
-        );
-        memoryFileEditor.setEmptyStringAllowed(true);
-        memoryFileEditor.setFileExtensions( new String[] { "*.json", "*.*" } );
-        addField( memoryFileEditor );
-        
         // Adjust layout for the groups
         adjustGroupLayout(chatGroup);
         adjustGroupLayout(completionGroup);
-        adjustGroupLayout(memoryGroup);
     }
     
     /**

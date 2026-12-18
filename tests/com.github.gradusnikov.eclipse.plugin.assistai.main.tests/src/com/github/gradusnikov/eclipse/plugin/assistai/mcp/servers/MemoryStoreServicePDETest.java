@@ -20,7 +20,7 @@ import org.junit.jupiter.api.io.TempDir;
 import com.github.gradusnikov.eclipse.assistai.Activator;
 import com.github.gradusnikov.eclipse.assistai.mcp.servers.MemoryMcpServer;
 import com.github.gradusnikov.eclipse.assistai.mcp.services.MemoryStoreService;
-import com.github.gradusnikov.eclipse.assistai.preferences.PreferenceConstants;
+import com.github.gradusnikov.eclipse.assistai.preferences.mcp.McpPreferenceConstants;
 
 public class MemoryStoreServicePDETest
 {
@@ -130,10 +130,10 @@ public class MemoryStoreServicePDETest
     {
         Path targetFile = tempDir.resolve( "custom-memory.json" );
         IPreferenceStore prefs = Activator.getDefault().getPreferenceStore();
-        String oldValue = prefs.getString( PreferenceConstants.ASSISTAI_MEMORY_STORE_PROJECT );
+        String oldValue = prefs.getString( McpPreferenceConstants.ASSISTAI_MEMORY_STORE_PROJECT );
         try
         {
-            prefs.setValue( PreferenceConstants.ASSISTAI_MEMORY_STORE_PROJECT, targetFile.toString() );
+            prefs.setValue( McpPreferenceConstants.ASSISTAI_MEMORY_STORE_PROJECT, targetFile.toString() );
 
             MemoryStoreService projectStore = new MemoryStoreService();
             var loggerField = MemoryStoreService.class.getDeclaredField( "logger" );
@@ -155,7 +155,7 @@ public class MemoryStoreServicePDETest
         }
         finally
         {
-            prefs.setValue( PreferenceConstants.ASSISTAI_MEMORY_STORE_PROJECT, oldValue );
+            prefs.setValue( McpPreferenceConstants.ASSISTAI_MEMORY_STORE_PROJECT, oldValue );
         }
     }
 }

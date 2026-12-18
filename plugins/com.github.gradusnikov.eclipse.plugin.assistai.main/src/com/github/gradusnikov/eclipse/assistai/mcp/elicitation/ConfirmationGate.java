@@ -16,7 +16,7 @@ import org.eclipse.jface.preference.IPreferenceStore;
 
 import com.github.gradusnikov.eclipse.assistai.Activator;
 import com.github.gradusnikov.eclipse.assistai.mcp.elicitation.UserPrompter.Decision;
-import com.github.gradusnikov.eclipse.assistai.preferences.PreferenceConstants;
+import com.github.gradusnikov.eclipse.assistai.preferences.mcp.McpPreferenceConstants;
 
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
@@ -283,13 +283,13 @@ public class ConfirmationGate
     {
         IPreferenceStore store = preferenceStore();
         return store == null ? ConfirmationPolicy.defaultPolicy()
-                : ConfirmationPolicy.parse( store.getString( PreferenceConstants.ASSISTAI_MCP_CONFIRMATION_POLICY ) );
+                : ConfirmationPolicy.parse( store.getString( McpPreferenceConstants.ASSISTAI_MCP_CONFIRMATION_POLICY ) );
     }
 
     private static Duration timeoutFromPreferences()
     {
         IPreferenceStore store = preferenceStore();
-        int seconds = store == null ? 0 : store.getInt( PreferenceConstants.ASSISTAI_MCP_CONFIRMATION_TIMEOUT_SECONDS );
+        int seconds = store == null ? 0 : store.getInt( McpPreferenceConstants.ASSISTAI_MCP_CONFIRMATION_TIMEOUT_SECONDS );
         return Duration.ofSeconds( seconds > 0 ? seconds : DEFAULT_TIMEOUT_SECONDS );
     }
 

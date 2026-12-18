@@ -8,6 +8,8 @@ import java.util.function.Function;
 import org.eclipse.e4.core.di.annotations.Creatable;
 
 import com.github.gradusnikov.eclipse.assistai.mcp.McpServerFactory;
+import com.github.gradusnikov.eclipse.assistai.models.ModelApiDescriptor;
+import com.github.gradusnikov.eclipse.assistai.models.ModelApiDescriptorRepository;
 import com.github.gradusnikov.eclipse.assistai.mcp.elicitation.ConfirmationGate;
 import com.github.gradusnikov.eclipse.assistai.mcp.elicitation.DialogElicitationHandler;
 
@@ -41,7 +43,17 @@ public class InMemoryClientServerFactory
     public record InMemorySyncClientServer( McpSyncClient client, McpSyncServer server ) {};
     
     @Inject
-    public InMemoryClientServerFactory(McpServerFactory serverFactory, InMemoryTransport inMemoryTransport )
+    public InMemoryClientServerFactory( McpServerFactory serverFactory, InMemoryTransport inMemoryTransport, ModelApiDescriptorRepository models )
+    {
+        // The chat's servers answer the way its model is configured, the HTTP ones have a
+        // setting of their own.
+        this( serverFactory.withResponseFormat( () -> {
+            ModelApiDescriptor model = models.getChatModelInUse();
+            return model == null ? null : model.toolResponseFormat();
+        } ), inMemoryTransport );
+    }
+
+    InMemoryClientServerFactory( McpServerFactory serverFactory, InMemoryTransport inMemoryTransport )
     {
         Objects.requireNonNull( serverFactory );
         Objects.requireNonNull( inMemoryTransport );

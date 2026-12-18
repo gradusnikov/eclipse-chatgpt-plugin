@@ -24,8 +24,10 @@ import org.eclipse.e4.ui.workbench.lifecycle.PostWorkbenchClose;
 import com.github.gradusnikov.eclipse.assistai.chat.mcp.InMemoryClientServerFactory.InMemorySyncClientServer;
 import com.github.gradusnikov.eclipse.assistai.mcp.McpServerDescriptor;
 import com.github.gradusnikov.eclipse.assistai.mcp.McpServerRepository;
+import com.github.gradusnikov.eclipse.assistai.mcp.McpServerRestarter;
+import com.github.gradusnikov.eclipse.assistai.preferences.mcp.McpPreferenceConstants;
+import com.github.gradusnikov.eclipse.assistai.chat.ChatPlugin;
 import com.github.gradusnikov.eclipse.assistai.tools.EclipseVariableUtilities;
-import com.google.common.base.Predicate;
 import com.google.common.base.Predicates;
 
 import io.modelcontextprotocol.client.McpClient;
@@ -59,6 +61,8 @@ public class InMemoryMcpClientRetistry
     @Inject
     private McpServerRepository        mcpServerRepository;
 
+    private volatile Runnable          restartListener;
+
     /**
      * Handles the shutdown process by closing all MCP clients gracefully.
      */
@@ -70,11 +74,32 @@ public class InMemoryMcpClientRetistry
     }
 
     /**
-     * Initializes the MCP clients and servers. This method is called after the
-     * construction of the object.
+     * Starts the clients, and restarts them whenever the settings of the servers change -
+     * whichever page changed them.
      */
     @PostConstruct
-    public void init()
+    public void start()
+    {
+        McpServerRestarter restarter = new McpServerRestarter( "Restarting the MCP servers of the chat", this::restart,
+                McpServerRestarter.DELAY_MILLIS, logger );
+        ChatPlugin.getDefault().getPreferenceStore().addPropertyChangeListener( event -> {
+            if ( McpPreferenceConstants.ASSISTAI_DEFINED_MCP_SERVERS.equals( event.getProperty() ) )
+            {
+                restarter.restart();
+            }
+        } );
+        init();
+    }
+
+    /**
+     * @param listener runs after every restart, on a background thread; null for none
+     */
+    public void setRestartListener( Runnable listener )
+    {
+        restartListener = listener;
+    }
+
+    private void init()
     {
         var stored = mcpServerRepository.listStoredServers();
         var builtin = mcpServerRepository.listBuiltInServers();
@@ -257,6 +282,11 @@ public class InMemoryMcpClientRetistry
         clients.clear();
         servers.clear();
         init();
+        Runnable listener = restartListener;
+        if ( listener != null )
+        {
+            listener.run();
+        }
     }
 
     

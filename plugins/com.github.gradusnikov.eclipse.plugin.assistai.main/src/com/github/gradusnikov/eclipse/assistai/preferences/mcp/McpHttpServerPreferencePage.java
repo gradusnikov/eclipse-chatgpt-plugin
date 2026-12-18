@@ -26,6 +26,7 @@ import org.eclipse.ui.IWorkbench;
 import org.eclipse.ui.IWorkbenchPreferencePage;
 
 import com.github.gradusnikov.eclipse.assistai.Activator;
+import com.github.gradusnikov.eclipse.assistai.mcp.ToolResponseFormat;
 import com.github.gradusnikov.eclipse.assistai.mcp.elicitation.ConfirmationGate;
 import com.github.gradusnikov.eclipse.assistai.mcp.elicitation.ConfirmationPolicy;
 import com.github.gradusnikov.eclipse.assistai.mcp.http.HttpMcpServerPreferences;
@@ -47,6 +48,7 @@ public class McpHttpServerPreferencePage extends PreferencePage implements IWork
     private Button copyTokenButton;
     private Label statusLabel;
     private Text endpointsText;
+    private Combo responseFormatCombo;
     private Combo confirmationPolicyCombo;
     private Text confirmationTimeoutText;
 
@@ -179,6 +181,21 @@ public class McpHttpServerPreferencePage extends PreferencePage implements IWork
         GridData toolPrefixData = new GridData(SWT.FILL, SWT.CENTER, true, false);
         toolPrefixData.horizontalSpan = 2;
         toolPrefixText.setLayoutData(toolPrefixData);
+
+        // Response format field
+        Label responseFormatLabel = new Label(configGroup, SWT.NONE);
+        responseFormatLabel.setText("Tool Results:");
+
+        responseFormatCombo = new Combo(configGroup, SWT.DROP_DOWN | SWT.READ_ONLY);
+        for (ToolResponseFormat format : ToolResponseFormat.values())
+        {
+            responseFormatCombo.add(format.displayName());
+        }
+        responseFormatCombo.setToolTipText("What external agents receive as the result of a tool: text, structured JSON, or both. "
+                + "The chat uses the setting of its model instead.");
+        GridData responseFormatData = new GridData(SWT.FILL, SWT.CENTER, true, false);
+        responseFormatData.horizontalSpan = 2;
+        responseFormatCombo.setLayoutData(responseFormatData);
     }
 
     private void createConfirmationGroup(Composite parent)
@@ -334,7 +351,10 @@ public class McpHttpServerPreferencePage extends PreferencePage implements IWork
         ConfirmationPolicy policy = policyIndex < 0 ? ConfirmationPolicy.defaultPolicy() : ConfirmationPolicy.values()[policyIndex];
         int confirmationTimeout = Integer.parseInt(confirmationTimeoutText.getText().trim());
 
-        presenter.savePreferences(port, hostname, token, toolPrefix, enabled, policy, confirmationTimeout);
+        int formatIndex = responseFormatCombo.getSelectionIndex();
+        ToolResponseFormat responseFormat = formatIndex < 0 ? ToolResponseFormat.PLAIN : ToolResponseFormat.values()[formatIndex];
+
+        presenter.savePreferences(port, hostname, token, toolPrefix, enabled, responseFormat, policy, confirmationTimeout);
     }
 
     @Override
@@ -365,6 +385,13 @@ public class McpHttpServerPreferencePage extends PreferencePage implements IWork
         uiSync.asyncExec(() -> {
             confirmationPolicyCombo.select( policy.ordinal() );
             confirmationTimeoutText.setText( Integer.toString( timeoutSeconds ) );
+        } );
+    }
+
+    public void updateResponseFormat( ToolResponseFormat format )
+    {
+        uiSync.asyncExec(() -> {
+            responseFormatCombo.select( format.ordinal() );
         } );
     }
 

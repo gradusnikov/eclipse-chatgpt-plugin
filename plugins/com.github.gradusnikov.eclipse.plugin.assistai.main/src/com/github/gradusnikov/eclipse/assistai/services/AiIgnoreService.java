@@ -26,7 +26,7 @@ import org.eclipse.jface.util.IPropertyChangeListener;
 import org.eclipse.jgit.ignore.FastIgnoreRule;
 
 import com.github.gradusnikov.eclipse.assistai.Activator;
-import com.github.gradusnikov.eclipse.assistai.preferences.PreferenceConstants;
+import com.github.gradusnikov.eclipse.assistai.preferences.mcp.McpPreferenceConstants;
 
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
@@ -52,8 +52,8 @@ public class AiIgnoreService implements IResourceChangeListener
     private final Map<IProject, ProjectIgnoreRules> rulesCache = new ConcurrentHashMap<>();
 
     private final IPropertyChangeListener preferenceListener = event -> {
-        if (PreferenceConstants.ASSISTAI_GLOBAL_EXCLUDE_PATTERNS.equals(event.getProperty())
-                || PreferenceConstants.ASSISTAI_IGNORE_FILENAME.equals(event.getProperty()))
+        if (McpPreferenceConstants.ASSISTAI_GLOBAL_EXCLUDE_PATTERNS.equals(event.getProperty())
+                || McpPreferenceConstants.ASSISTAI_IGNORE_FILENAME.equals(event.getProperty()))
         {
             rulesCache.clear();
         }
@@ -283,7 +283,7 @@ public class AiIgnoreService implements IResourceChangeListener
         try
         {
             IPreferenceStore store = Activator.getDefault().getPreferenceStore();
-            String configured = store.getString(PreferenceConstants.ASSISTAI_IGNORE_FILENAME);
+            String configured = store.getString(McpPreferenceConstants.ASSISTAI_IGNORE_FILENAME);
             if (configured != null && !configured.isBlank())
             {
                 return configured.trim();
@@ -302,7 +302,7 @@ public class AiIgnoreService implements IResourceChangeListener
         try
         {
             IPreferenceStore store = Activator.getDefault().getPreferenceStore();
-            String raw = store.getString(PreferenceConstants.ASSISTAI_GLOBAL_EXCLUDE_PATTERNS);
+            String raw = store.getString(McpPreferenceConstants.ASSISTAI_GLOBAL_EXCLUDE_PATTERNS);
             if (raw != null && !raw.isBlank())
             {
                 for (String line : raw.split("\\n"))

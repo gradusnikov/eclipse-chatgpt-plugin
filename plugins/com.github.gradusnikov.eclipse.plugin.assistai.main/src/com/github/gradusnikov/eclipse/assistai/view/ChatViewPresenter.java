@@ -50,7 +50,7 @@ import org.eclipse.ui.IWorkbenchWindow;
 import org.eclipse.ui.PlatformUI;
 import org.eclipse.ui.dialogs.WizardNewFileCreationPage;
 
-import com.github.gradusnikov.eclipse.assistai.Activator;
+import com.github.gradusnikov.eclipse.assistai.chat.ChatPlugin;
 import com.github.gradusnikov.eclipse.assistai.chat.Attachment;
 import com.github.gradusnikov.eclipse.assistai.chat.Attachment.FileContentAttachment;
 import com.github.gradusnikov.eclipse.assistai.chat.ChatHistoryRepository;
@@ -136,7 +136,7 @@ public class ChatViewPresenter implements IResourceCacheListener
     @PostConstruct
     public void init()
     {
-        preferences = Activator.getDefault().getPreferenceStore();
+        preferences = ChatPlugin.getDefault().getPreferenceStore();
         appendMessageToViewSubscriber.setPresenter( this );
         resourceCache.addCacheListener( this );
         initializeAvailableModels();

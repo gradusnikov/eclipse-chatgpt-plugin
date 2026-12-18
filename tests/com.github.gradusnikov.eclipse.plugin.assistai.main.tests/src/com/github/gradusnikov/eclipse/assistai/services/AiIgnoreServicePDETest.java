@@ -1,6 +1,6 @@
 package com.github.gradusnikov.eclipse.assistai.services;
 
-import com.github.gradusnikov.eclipse.assistai.preferences.PreferenceConstants;
+import com.github.gradusnikov.eclipse.assistai.preferences.mcp.McpPreferenceConstants;
 import com.github.gradusnikov.eclipse.assistai.Activator;
 import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.core.resources.ResourcesPlugin;
@@ -154,7 +154,7 @@ class AiIgnoreServicePDETest
         service.init();
         try
         {
-            store.setValue(PreferenceConstants.ASSISTAI_GLOBAL_EXCLUDE_PATTERNS, globalPatterns);
+            store.setValue(McpPreferenceConstants.ASSISTAI_GLOBAL_EXCLUDE_PATTERNS, globalPatterns);
             project.create(monitor);
             project.open(monitor);
             test.run(service, project);
@@ -162,7 +162,7 @@ class AiIgnoreServicePDETest
         finally
         {
             service.dispose();
-            store.setToDefault(PreferenceConstants.ASSISTAI_GLOBAL_EXCLUDE_PATTERNS);
+            store.setToDefault(McpPreferenceConstants.ASSISTAI_GLOBAL_EXCLUDE_PATTERNS);
             project.delete(true, true, monitor);
         }
     }
@@ -208,7 +208,7 @@ class AiIgnoreServicePDETest
         withProject("*.pem", (service, project) -> {
             assertFalse(service.isExcluded(project, "notes.txt"));
 
-            Activator.getDefault().getPreferenceStore().setValue(PreferenceConstants.ASSISTAI_GLOBAL_EXCLUDE_PATTERNS, "*.txt");
+            Activator.getDefault().getPreferenceStore().setValue(McpPreferenceConstants.ASSISTAI_GLOBAL_EXCLUDE_PATTERNS, "*.txt");
 
             assertTrue(service.isExcluded(project, "notes.txt"));
             assertFalse(service.isExcluded(project, "server.pem"));

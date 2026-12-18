@@ -8,11 +8,8 @@ import org.eclipse.ui.PlatformUI;
 import org.eclipse.ui.plugin.AbstractUIPlugin;
 import org.osgi.framework.BundleContext;
 
-import com.github.gradusnikov.eclipse.assistai.models.ModelApiDescriptorRepository;
 import com.github.gradusnikov.eclipse.assistai.preferences.mcp.McpHttpServerPreferencePresenter;
 import com.github.gradusnikov.eclipse.assistai.preferences.mcp.McpServerPreferencePresenter;
-import com.github.gradusnikov.eclipse.assistai.preferences.models.ModelListPreferencePresenter;
-import com.github.gradusnikov.eclipse.assistai.preferences.prompts.PromptsPreferencePresenter;
 
 public class Activator extends AbstractUIPlugin 
 {
@@ -30,17 +27,6 @@ public class Activator extends AbstractUIPlugin
         return plugin;
     }
     
-    public PromptsPreferencePresenter getPromptsPreferencePresenter()
-    {
-        return  make ( PromptsPreferencePresenter.class );
-    }
-    
-    public ModelListPreferencePresenter getModelsPreferencePresenter()
-    {
-        return make ( ModelListPreferencePresenter.class );
-       
-    }
-
     public McpServerPreferencePresenter getMCPServerPreferencePresenter()
     {
         return make( McpServerPreferencePresenter.class );
@@ -51,11 +37,6 @@ public class Activator extends AbstractUIPlugin
         return make( McpHttpServerPreferencePresenter.class );
     }
 
-    public ModelApiDescriptorRepository getModelApiDescriptorRepository()
-    {
-        return make( ModelApiDescriptorRepository.class );
-    }
-    
     public <T> T make ( Class<T> clazz )
     {
         IEclipseContext eclipseContext;

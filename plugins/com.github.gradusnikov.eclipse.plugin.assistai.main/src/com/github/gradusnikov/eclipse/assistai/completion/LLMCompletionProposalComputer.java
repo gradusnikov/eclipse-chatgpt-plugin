@@ -18,7 +18,7 @@ import org.eclipse.jface.text.contentassist.ICompletionProposal;
 import org.eclipse.jface.text.contentassist.IContextInformation;
 import org.eclipse.swt.graphics.Image;
 
-import com.github.gradusnikov.eclipse.assistai.Activator;
+import com.github.gradusnikov.eclipse.assistai.chat.ChatPlugin;
 import com.github.gradusnikov.eclipse.assistai.chat.ChatMessage;
 import com.github.gradusnikov.eclipse.assistai.chat.Conversation;
 import com.github.gradusnikov.eclipse.assistai.prompt.ChatMessageFactory;
@@ -58,11 +58,11 @@ public class LLMCompletionProposalComputer implements IJavaCompletionProposalCom
     @Override
     public void sessionStarted()
     {
-        // Initialize dependencies from the Activator's injector
+        // Initialize dependencies from the plug-in's injector
         try
         {
-            Activator activator = Activator.getDefault();
-            this.logger = Activator.getDefault().getLog();
+            ChatPlugin activator = ChatPlugin.getDefault();
+            this.logger = ChatPlugin.getDefault().getLog();
             this.streamingCompletionClient = activator.make( StreamingCompletionClient.class );
             this.configuration = activator.make( CompletionConfiguration.class );
             this.chatMessageFactory = activator.make( ChatMessageFactory.class );

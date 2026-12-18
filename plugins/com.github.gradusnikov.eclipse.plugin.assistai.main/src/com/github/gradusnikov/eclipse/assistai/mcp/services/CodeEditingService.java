@@ -5,23 +5,21 @@ import java.io.IOException;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
 import java.nio.charset.Charset;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.List;
+import java.util.Deque;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
-import java.util.Set;
-import java.util.Deque;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.eclipse.core.commands.ParameterizedCommand;
@@ -44,32 +42,30 @@ import org.eclipse.e4.core.di.annotations.Creatable;
 import org.eclipse.e4.ui.di.UISynchronize;
 import org.eclipse.jdt.core.ICompilationUnit;
 import org.eclipse.jdt.core.IField;
-import org.eclipse.jdt.core.ILocalVariable;
-import org.eclipse.jdt.core.IMethod;
-import org.eclipse.jdt.core.ITypeParameter;
 import org.eclipse.jdt.core.IJavaElement;
 import org.eclipse.jdt.core.IJavaProject;
+import org.eclipse.jdt.core.ILocalVariable;
+import org.eclipse.jdt.core.IMethod;
 import org.eclipse.jdt.core.IPackageFragment;
 import org.eclipse.jdt.core.IPackageFragmentRoot;
 import org.eclipse.jdt.core.ISourceRange;
 import org.eclipse.jdt.core.IType;
+import org.eclipse.jdt.core.ITypeParameter;
 import org.eclipse.jdt.core.JavaCore;
 import org.eclipse.jdt.core.JavaModelException;
+import org.eclipse.jdt.core.Signature;
 import org.eclipse.jdt.core.ToolFactory;
+import org.eclipse.jdt.core.dom.Modifier;
 import org.eclipse.jdt.core.formatter.CodeFormatter;
 import org.eclipse.jdt.core.manipulation.OrganizeImportsOperation;
 import org.eclipse.jdt.core.manipulation.OrganizeImportsOperation.IChooseImportQuery;
 import org.eclipse.jdt.core.refactoring.IJavaRefactorings;
 import org.eclipse.jdt.core.refactoring.descriptors.MoveDescriptor;
 import org.eclipse.jdt.core.refactoring.descriptors.RenameJavaElementDescriptor;
-import org.eclipse.jdt.core.Signature;
-import org.eclipse.jdt.core.dom.Modifier;
+import org.eclipse.jdt.core.search.TypeNameMatch;
 import org.eclipse.jdt.internal.corext.refactoring.ExceptionInfo;
 import org.eclipse.jdt.internal.corext.refactoring.ParameterInfo;
 import org.eclipse.jdt.internal.corext.refactoring.structure.ChangeSignatureProcessor;
-import org.eclipse.ltk.core.refactoring.participants.ProcessorBasedRefactoring;
-import com.github.gradusnikov.eclipse.assistai.resources.MethodSignatureChange;
-import org.eclipse.jdt.core.search.TypeNameMatch;
 import org.eclipse.jface.bindings.Binding;
 import org.eclipse.jface.bindings.keys.KeySequence;
 import org.eclipse.jface.bindings.keys.KeyStroke;
@@ -77,16 +73,20 @@ import org.eclipse.jface.text.BadLocationException;
 import org.eclipse.jface.text.Document;
 import org.eclipse.jface.text.FindReplaceDocumentAdapter;
 import org.eclipse.jface.text.IDocument;
+import org.eclipse.jface.text.IRegion;
 import org.eclipse.jface.text.TextUtilities;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.ltk.core.refactoring.Change;
 import org.eclipse.ltk.core.refactoring.CompositeChange;
-import org.eclipse.swt.SWT;
 import org.eclipse.ltk.core.refactoring.Refactoring;
 import org.eclipse.ltk.core.refactoring.RefactoringContribution;
 import org.eclipse.ltk.core.refactoring.RefactoringCore;
 import org.eclipse.ltk.core.refactoring.RefactoringStatus;
+import org.eclipse.ltk.core.refactoring.participants.ProcessorBasedRefactoring;
+import org.eclipse.swt.SWT;
 import org.eclipse.text.edits.MalformedTreeException;
+import org.eclipse.text.edits.MultiTextEdit;
+import org.eclipse.text.edits.ReplaceEdit;
 import org.eclipse.text.edits.TextEdit;
 import org.eclipse.ui.IEditorInput;
 import org.eclipse.ui.IEditorPart;
@@ -96,26 +96,16 @@ import org.eclipse.ui.IWorkbenchPage;
 import org.eclipse.ui.IWorkbenchWindow;
 import org.eclipse.ui.PartInitException;
 import org.eclipse.ui.PlatformUI;
-import org.eclipse.ui.ide.IDE;
 import org.eclipse.ui.handlers.IHandlerService;
+import org.eclipse.ui.ide.IDE;
 import org.eclipse.ui.keys.IBindingService;
 import org.eclipse.ui.part.FileEditorInput;
 import org.eclipse.ui.texteditor.ITextEditor;
-import org.eclipse.jface.text.BadLocationException;
-import org.eclipse.jface.text.Document;
-import org.eclipse.jface.text.FindReplaceDocumentAdapter;
-import org.eclipse.jface.text.IDocument;
-import org.eclipse.jface.text.IRegion;
-import org.eclipse.text.edits.MalformedTreeException;
-import org.eclipse.text.edits.MultiTextEdit;
-import org.eclipse.text.edits.ReplaceEdit;
 
-import com.github.gradusnikov.eclipse.assistai.completion.CompletionContext;
-import com.github.gradusnikov.eclipse.assistai.resources.ContentRange;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.Diagnostic;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.DiagnosticCode;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.LineDelimiterPreference;
-import com.github.gradusnikov.eclipse.assistai.mcp.results.LineDelimiterPreference;
+import com.github.gradusnikov.eclipse.assistai.resources.ContentRange;
 import com.github.gradusnikov.eclipse.assistai.resources.EditResult;
 import com.github.gradusnikov.eclipse.assistai.resources.EditResult.AffectedResource;
 import com.github.gradusnikov.eclipse.assistai.resources.EditResult.AppliedEdit;
@@ -124,15 +114,15 @@ import com.github.gradusnikov.eclipse.assistai.resources.EditResult.EditStatus;
 import com.github.gradusnikov.eclipse.assistai.resources.EditResult.EditorPosition;
 import com.github.gradusnikov.eclipse.assistai.resources.EditResult.EditorReveal;
 import com.github.gradusnikov.eclipse.assistai.resources.EditResult.WorkspaceSync;
-
+import com.github.gradusnikov.eclipse.assistai.resources.MethodSignatureChange;
 import com.github.gradusnikov.eclipse.assistai.resources.Occurrence;
 import com.github.gradusnikov.eclipse.assistai.resources.ResourceCache;
 import com.github.gradusnikov.eclipse.assistai.resources.ResourceVersion;
 import com.github.gradusnikov.eclipse.assistai.resources.TextEditRequest;
-import com.github.gradusnikov.eclipse.assistai.tools.UnifiedDiffs;
 import com.github.gradusnikov.eclipse.assistai.services.AiIgnoreService;
 import com.github.gradusnikov.eclipse.assistai.tools.LineDelimiters;
 import com.github.gradusnikov.eclipse.assistai.tools.ResourceUtilities;
+import com.github.gradusnikov.eclipse.assistai.tools.UnifiedDiffs;
 
 import jakarta.inject.Inject;
 
@@ -4323,170 +4313,6 @@ public class CodeEditingService
             }
         }
         return true;
-    }
-
-    /**
-     * Formats a code completion snippet using Eclipse's code formatter. The
-     * completion is formatted in context by combining it with the code before
-     * the cursor, formatting the combined code, and then extracting the
-     * formatted completion.
-     * 
-     * @param completion
-     *            The raw completion text from the LLM
-     * @param ctx
-     *            The completion context containing code before/after cursor
-     * @param editor
-     *            The text editor (used to get project-specific formatter
-     *            settings)
-     * @return The formatted completion, or the original if formatting fails
-     */
-    public String formatCompletion( String completion, CompletionContext ctx, ITextEditor editor )
-    {
-        if ( completion == null || completion.isEmpty() )
-        {
-            return completion;
-        }
-
-        // Only format Java files
-        if ( !"java".equalsIgnoreCase( ctx.fileExtension() ) )
-        {
-            return completion;
-        }
-
-        try
-        {
-            // Get the project for formatter settings
-            Map<String, String> options = getFormatterOptionsForEditor( editor );
-
-            if ( options == null )
-            {
-                return completion;
-            }
-
-            // Create the formatter
-            CodeFormatter formatter = ToolFactory.createCodeFormatter( options );
-
-            // Combine code before cursor with the completion to format in
-            // context
-            String codeBefore = ctx.codeBeforeCursor();
-            String combinedCode = codeBefore + completion;
-
-            // Format just the completion part (from offset =
-            // codeBefore.length())
-            int completionOffset = codeBefore.length();
-            int completionLength = completion.length();
-
-            // Format as statements (K_STATEMENTS works better for code
-            // fragments)
-            TextEdit textEdit = formatter.format( CodeFormatter.K_STATEMENTS | CodeFormatter.F_INCLUDE_COMMENTS, combinedCode, completionOffset,
-                    completionLength, getIndentationLevel( codeBefore ), lineDelimiterFor( combinedCode, null ) );
-
-            if ( textEdit == null )
-            {
-                // Try formatting as unknown kind
-                textEdit = formatter.format( CodeFormatter.K_UNKNOWN, combinedCode, completionOffset, completionLength, getIndentationLevel( codeBefore ),
-                        lineDelimiterFor( combinedCode, null ) );
-            }
-
-            if ( textEdit == null )
-            {
-                // Formatting failed, return original
-                return completion;
-            }
-
-            // Apply the formatting to get the result
-            IDocument document = new Document( combinedCode );
-            textEdit.apply( document );
-
-            // Extract the formatted completion (everything after the original
-            // code before cursor)
-            String formattedCombined = document.get();
-
-            // The formatted code might have different length, so we need to
-            // extract the completion part
-            // by removing the (possibly reformatted) prefix
-            if ( formattedCombined.length() > codeBefore.length() )
-            {
-                // Find where the completion starts - look for the completion in
-                // the formatted result
-                String formattedCompletion = formattedCombined.substring( codeBefore.length() );
-                return formattedCompletion;
-            }
-
-            return completion;
-
-        }
-        catch ( Exception e )
-        {
-            logger.warn( "Failed to format completion: " + e.getMessage() );
-            return completion;
-        }
-    }
-
-    /**
-     * Gets the formatter options for the given editor's project.
-     */
-    private Map<String, String> getFormatterOptionsForEditor( ITextEditor editor )
-    {
-        try
-        {
-            // Try to get project from editor
-            if ( editor.getEditorInput() instanceof IFileEditorInput )
-            {
-                IFile file = ( (IFileEditorInput) editor.getEditorInput() ).getFile();
-                if ( file != null && file.getProject() != null )
-                {
-                    IJavaProject javaProject = JavaCore.create( file.getProject() );
-                    if ( javaProject != null && javaProject.exists() )
-                    {
-                        return javaProject.getOptions( true );
-                    }
-                }
-            }
-
-            // Fall back to workspace defaults
-            return JavaCore.getOptions();
-        }
-        catch ( Exception e )
-        {
-            return JavaCore.getOptions();
-        }
-    }
-
-    /**
-     * Calculates the indentation level based on the code before cursor.
-     */
-    private int getIndentationLevel( String codeBefore )
-    {
-        if ( codeBefore == null || codeBefore.isEmpty() )
-        {
-            return 0;
-        }
-
-        // Find the last line
-        int lastNewline = codeBefore.lastIndexOf( '\n' );
-        String lastLine = ( lastNewline >= 0 ) ? codeBefore.substring( lastNewline + 1 ) : codeBefore;
-
-        // Count leading tabs/spaces
-        int indent = 0;
-        for ( char c : lastLine.toCharArray() )
-        {
-            if ( c == '\t' )
-            {
-                indent++;
-            }
-            else if ( c == ' ' )
-            {
-                // Assuming 4 spaces = 1 indent level (common default)
-                // This will be adjusted by the formatter anyway
-            }
-            else
-            {
-                break;
-            }
-        }
-
-        return indent;
     }
 
     /**

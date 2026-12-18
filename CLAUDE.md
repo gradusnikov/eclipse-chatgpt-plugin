@@ -6,7 +6,7 @@ AssistAI is an Eclipse IDE plugin that integrates LLM assistants (OpenAI, Anthro
 ## Project Structure
 - `plugins/com.github.gradusnikov.eclipse.plugin.assistai.main/` — main plugin (Java 21, Eclipse PDE)
   - `src/com/github/gradusnikov/eclipse/assistai/` — source root
-    - `chat/` — chat session management
+    - `chat/` — chat session management, the chat's MCP client (`chat/mcp/`) and helpers (`chat/tools/`)
     - `commands/` — Eclipse command handlers
     - `completion/` — code completion integration
     - `handlers/` — event and request handlers
@@ -14,12 +14,11 @@ AssistAI is an Eclipse IDE plugin that integrates LLM assistants (OpenAI, Anthro
     - `mcp/` — MCP (Model Context Protocol) implementation
       - `annotations/` — `@McpServer`, `@Tool`, `@ToolParam` annotations
       - `http/` — HTTP server infrastructure (auth, registry, preferences)
-      - `local/` — in-memory MCP transport
       - `servers/` — MCP server endpoint classes (`@McpServer` annotated)
       - `services/` — service classes with business logic for MCP tools
     - `models/` — data models
     - `network/clients/` — API connector clients (OpenAI, OpenAI Responses, Anthropic, Gemini, Grok, DeepSeek, Groq)
-    - `preferences/` — preference pages and initializers
+    - `preferences/` — the chat's preference pages and defaults; the MCP server's are in `preferences/mcp/`
     - `prompt/` — prompt templates and management
     - `resources/` — resource caching
     - `services/` — top-level services (separate from MCP services)
@@ -50,6 +49,8 @@ The servers:
 - **time** — time zone conversion and current time
 
 ## Key Conventions
+- The MCP server must not use the chat: `mcp/`, `preferences/mcp/`, `resources/`, `services/` and `tools/` may not
+  depend on the other packages, which are to become a plug-in of their own (#179). `PluginBoundaryPDETest` checks it
 - Use `eclipse-coder__applyPatch` for multi-hunk edits (more reliable than replaceString)
 - Use `eclipse-coder__replaceString` for single targeted replacements
 - Always check `eclipse-ide__getCompilationErrors` after code changes
@@ -64,8 +65,8 @@ Test project: `com.github.gradusnikov.eclipse.plugin.assistai.main.tests`
 ### Plain JUnit (run with `runJUnitTests` on eclipse-ide)
 
 - `com.github.gradusnikov.eclipse.assistai.chat.ConversationContextTest`
-- `com.github.gradusnikov.eclipse.assistai.preferences.PreferenceInitializerAuthTokenTest`
-- `com.github.gradusnikov.eclipse.assistai.tools.ContentTypeDetectorTest`
+- `com.github.gradusnikov.eclipse.assistai.preferences.mcp.McpPreferenceInitializerAuthTokenTest`
+- `com.github.gradusnikov.eclipse.assistai.chat.tools.ContentTypeDetectorTest`
 - `com.github.gradusnikov.eclipse.plugin.assistai.main.HtmlToMarkdownConverterTest`
 - `com.github.gradusnikov.eclipse.plugin.assistai.mcp.operations.OperationOutputBufferTest`
 - `com.github.gradusnikov.eclipse.plugin.assistai.mcp.servers.TimeMcpServerTest`

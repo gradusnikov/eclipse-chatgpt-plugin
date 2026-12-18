@@ -1,4 +1,4 @@
-package com.github.gradusnikov.eclipse.assistai.preferences;
+package com.github.gradusnikov.eclipse.assistai.preferences.mcp;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -12,14 +12,14 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
- * Tests for {@link PreferenceInitializer#initializeAuthToken(IPreferenceStore)}.
+ * Tests for {@link McpPreferenceInitializer#initializeAuthToken(IPreferenceStore)}.
  *
  * <p>The HTTP MCP server auth token must be generated exactly once, so that a token the
  * user has intentionally cleared (to run the server without bearer authentication) is not
  * silently regenerated on the next startup. A token already stored by a version that
  * predates the one-time marker must be preserved across upgrade.
  */
-public class PreferenceInitializerAuthTokenTest
+public class McpPreferenceInitializerAuthTokenTest
 {
     private IPreferenceStore store;
 
@@ -34,12 +34,12 @@ public class PreferenceInitializerAuthTokenTest
 
     private String token()
     {
-        return store.getString( PreferenceConstants.ASSISTAI_MCP_HTTP_AUTH_TOKEN );
+        return store.getString( McpPreferenceConstants.ASSISTAI_MCP_HTTP_AUTH_TOKEN );
     }
 
     private boolean initialized()
     {
-        return store.getBoolean( PreferenceConstants.ASSISTAI_MCP_HTTP_AUTH_TOKEN_INITIALIZED );
+        return store.getBoolean( McpPreferenceConstants.ASSISTAI_MCP_HTTP_AUTH_TOKEN_INITIALIZED );
     }
 
     @Test
@@ -48,7 +48,7 @@ public class PreferenceInitializerAuthTokenTest
         assertTrue( token().isBlank(), "precondition: no token yet" );
         assertFalse( initialized(), "precondition: marker not set" );
 
-        PreferenceInitializer.initializeAuthToken( store );
+        McpPreferenceInitializer.initializeAuthToken( store );
 
         assertFalse( token().isBlank(), "a token should have been generated" );
         // Generated tokens are random UUIDs.
@@ -59,11 +59,11 @@ public class PreferenceInitializerAuthTokenTest
     @Test
     public void secondRunDoesNotChangeGeneratedToken()
     {
-        PreferenceInitializer.initializeAuthToken( store );
+        McpPreferenceInitializer.initializeAuthToken( store );
         String first = token();
 
         // Simulates a subsequent Eclipse session re-running the initializer.
-        PreferenceInitializer.initializeAuthToken( store );
+        McpPreferenceInitializer.initializeAuthToken( store );
 
         assertEquals( first, token(), "an existing generated token must not be regenerated" );
     }
@@ -72,14 +72,14 @@ public class PreferenceInitializerAuthTokenTest
     public void clearedTokenIsNotRegenerated()
     {
         // First session: token generated.
-        PreferenceInitializer.initializeAuthToken( store );
+        McpPreferenceInitializer.initializeAuthToken( store );
         assertFalse( token().isBlank() );
 
         // User clears the token to disable bearer authentication.
-        store.setValue( PreferenceConstants.ASSISTAI_MCP_HTTP_AUTH_TOKEN, "" );
+        store.setValue( McpPreferenceConstants.ASSISTAI_MCP_HTTP_AUTH_TOKEN, "" );
 
         // Next session must respect the cleared token rather than backfilling a new one.
-        PreferenceInitializer.initializeAuthToken( store );
+        McpPreferenceInitializer.initializeAuthToken( store );
 
         assertTrue( token().isBlank(), "an intentionally cleared token must stay empty" );
         assertTrue( initialized(), "marker must remain set" );
@@ -90,10 +90,10 @@ public class PreferenceInitializerAuthTokenTest
     {
         // Simulates upgrading from a version that stored a token before the marker existed:
         // a token is present but the initialized marker has never been written.
-        store.setValue( PreferenceConstants.ASSISTAI_MCP_HTTP_AUTH_TOKEN, "legacy-token-1234" );
+        store.setValue( McpPreferenceConstants.ASSISTAI_MCP_HTTP_AUTH_TOKEN, "legacy-token-1234" );
         assertFalse( initialized() );
 
-        PreferenceInitializer.initializeAuthToken( store );
+        McpPreferenceInitializer.initializeAuthToken( store );
 
         assertEquals( "legacy-token-1234", token(), "an existing token must survive the upgrade" );
         assertTrue( initialized(), "marker should be set during the upgrade" );

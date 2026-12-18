@@ -6,7 +6,6 @@ import org.eclipse.ui.IWorkbench;
 import org.eclipse.ui.IWorkbenchPreferencePage;
 
 import com.github.gradusnikov.eclipse.assistai.Activator;
-import com.github.gradusnikov.eclipse.assistai.preferences.PreferenceConstants;
 
 /** Which files the AI may not read, in any project. */
 public class AiAccessPreferencePage extends FieldEditorPreferencePage implements IWorkbenchPreferencePage
@@ -30,11 +29,11 @@ public class AiAccessPreferencePage extends FieldEditorPreferencePage implements
     @Override
     protected void createFieldEditors()
     {
-        StringFieldEditor patterns = new StringFieldEditor( PreferenceConstants.ASSISTAI_GLOBAL_EXCLUDE_PATTERNS, "&Exclude patterns:",
+        StringFieldEditor patterns = new StringFieldEditor( McpPreferenceConstants.ASSISTAI_GLOBAL_EXCLUDE_PATTERNS, "&Exclude patterns:",
                 StringFieldEditor.UNLIMITED, PATTERN_LINES, StringFieldEditor.VALIDATE_ON_KEY_STROKE, getFieldEditorParent() );
         addField( patterns );
 
-        StringFieldEditor fileName = new StringFieldEditor( PreferenceConstants.ASSISTAI_IGNORE_FILENAME, "&Ignore file in a project:",
+        StringFieldEditor fileName = new StringFieldEditor( McpPreferenceConstants.ASSISTAI_IGNORE_FILENAME, "&Ignore file in a project:",
                 getFieldEditorParent() );
         fileName.setEmptyStringAllowed( false );
         addField( fileName );

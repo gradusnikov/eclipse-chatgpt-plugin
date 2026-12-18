@@ -6,6 +6,7 @@ import java.util.UUID;
 import org.eclipse.core.runtime.ILog;
 import org.eclipse.e4.core.di.annotations.Creatable;
 
+import com.github.gradusnikov.eclipse.assistai.mcp.ToolResponseFormat;
 import com.github.gradusnikov.eclipse.assistai.mcp.elicitation.ConfirmationPolicy;
 import com.github.gradusnikov.eclipse.assistai.mcp.http.HttpMcpServerPreferences;
 import com.github.gradusnikov.eclipse.assistai.mcp.http.HttpMcpServerPreferencesProvider;
@@ -23,7 +24,6 @@ public class McpHttpServerPreferencePresenter
 {
     private final HttpMcpServerPreferencesProvider preferencesProvider;
     private final HttpMcpServerRegistry httpServerRegistry;
-    private final McpServerRestarter serverRestarter;
     private final ILog logger;
 
     private McpHttpServerPreferencePage view;
@@ -32,17 +32,14 @@ public class McpHttpServerPreferencePresenter
     public McpHttpServerPreferencePresenter(
             HttpMcpServerPreferencesProvider preferencesProvider,
             HttpMcpServerRegistry httpServerRegistry,
-            McpServerRestarter serverRestarter,
             ILog logger)
     {
         Objects.requireNonNull(preferencesProvider);
         Objects.requireNonNull(httpServerRegistry);
-        Objects.requireNonNull(serverRestarter);
         Objects.requireNonNull(logger);
 
         this.preferencesProvider = preferencesProvider;
         this.httpServerRegistry = httpServerRegistry;
-        this.serverRestarter = serverRestarter;
         this.logger = logger;
     }
 
@@ -52,13 +49,15 @@ public class McpHttpServerPreferencePresenter
      * @param port the port number
      * @param token the authentication token
      * @param enabled whether the server is enabled
+     * @param responseFormat how tool results are represented
      */
-    public void savePreferences(int port, String hostname, String token, String toolPrefix, boolean enabled,
+    public void savePreferences(int port, String hostname, String token, String toolPrefix, boolean enabled, ToolResponseFormat responseFormat,
             ConfirmationPolicy confirmationPolicy, int confirmationTimeoutSeconds)
     {
         HttpMcpServerPreferences preferences = new HttpMcpServerPreferences(port, hostname, token, toolPrefix);
         preferencesProvider.save(preferences);
         preferencesProvider.setEnabled(enabled);
+        preferencesProvider.setResponseFormat(responseFormat);
         // Both settings are read when a confirmation is asked, by the HTTP servers and
         // the in-Eclipse chat alike, so they apply without rebuilding anything.
         preferencesProvider.saveConfirmation(confirmationPolicy, confirmationTimeoutSeconds);
@@ -66,7 +65,7 @@ public class McpHttpServerPreferencePresenter
         logger.info( "MCP Http server preferences updated" );
         initializeView( view );
         
-        serverRestarter.restartHttp();
+        httpServerRegistry.restartLater();
         
     }
 
@@ -99,6 +98,7 @@ public class McpHttpServerPreferencePresenter
             // initialize view
             view.updateHttpMcpPreferences( preferencesProvider.get() );
             view.updateHttpMcpEnbled( preferencesProvider.isEnabled() );
+            view.updateResponseFormat( preferencesProvider.getResponseFormat() );
             view.updateConfirmation( preferencesProvider.getConfirmationPolicy(), preferencesProvider.getConfirmationTimeoutSeconds() );
             view.updateServerStatus( httpServerRegistry.isRunning() );
             view.updateEnabledEndpoints( httpServerRegistry.listEndpoints() );

@@ -22,7 +22,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.github.gradusnikov.eclipse.assistai.Activator;
-import com.github.gradusnikov.eclipse.assistai.preferences.PreferenceConstants;
+import com.github.gradusnikov.eclipse.assistai.preferences.mcp.McpPreferenceConstants;
 
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
@@ -101,7 +101,7 @@ public class MemoryStoreService
     protected Path resolveMemoryFile()
     {
         IPreferenceStore prefStore = Activator.getDefault().getPreferenceStore();
-        String location = prefStore.getString( PreferenceConstants.ASSISTAI_MEMORY_STORE_PROJECT );
+        String location = prefStore.getString( McpPreferenceConstants.ASSISTAI_MEMORY_STORE_PROJECT );
         if ( location != null && !location.isBlank() )
         {
             Path file = Path.of( location );

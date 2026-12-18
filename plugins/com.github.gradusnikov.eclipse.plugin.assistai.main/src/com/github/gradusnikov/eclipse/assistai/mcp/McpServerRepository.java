@@ -1,9 +1,11 @@
 package com.github.gradusnikov.eclipse.assistai.mcp;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import org.eclipse.core.runtime.ILog;
@@ -12,7 +14,7 @@ import org.eclipse.jface.preference.IPreferenceStore;
 
 import com.github.gradusnikov.eclipse.assistai.Activator;
 import com.github.gradusnikov.eclipse.assistai.mcp.annotations.Tool;
-import com.github.gradusnikov.eclipse.assistai.preferences.PreferenceConstants;
+import com.github.gradusnikov.eclipse.assistai.preferences.mcp.McpPreferenceConstants;
 
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
@@ -46,13 +48,58 @@ public class McpServerRepository
      */
     public List<McpServerDescriptor> listStoredServers()
     {
-        String serversJson = getPreferenceStore().getString( PreferenceConstants.ASSISTAI_DEFINED_MCP_SERVERS );
+        String serversJson = getPreferenceStore().getString( McpPreferenceConstants.ASSISTAI_DEFINED_MCP_SERVERS );
         return McpServerDescriptorUtilities.fromJson( serversJson );
     }
 
     public List<McpServerDescriptor> listBuiltInServers()
     {
         return mcpBuiltins.listBuiltInImplementations();
+    }
+
+    /**
+     * @return the built-in servers with the user's settings. A server that was added to the
+     *         plug-in after the settings were stored is included with its defaults
+     */
+    public List<McpServerDescriptor> listConfiguredBuiltInServers()
+    {
+        List<McpServerDescriptor> stored = listStoredServers();
+        return listBuiltInServers().stream()
+                .map( builtIn -> stored.stream().filter( server -> server.uid().equals( builtIn.uid() ) ).findAny().orElse( builtIn ) )
+                .toList();
+    }
+
+    /** @return the servers the user added, which only the chat uses */
+    public List<McpServerDescriptor> listExternalServers()
+    {
+        return listStoredServers().stream().filter( server -> !server.builtIn() ).toList();
+    }
+
+    /** Stores a server, in place of the one with the same uid if there is one. */
+    public void save( McpServerDescriptor server )
+    {
+        List<McpServerDescriptor> servers = new ArrayList<>( listStoredServers() );
+        int index = IntStream.range( 0, servers.size() ).filter( i -> servers.get( i ).uid().equals( server.uid() ) ).findFirst().orElse( -1 );
+        if ( index < 0 )
+        {
+            servers.add( server );
+        }
+        else
+        {
+            servers.set( index, server );
+        }
+        save( servers );
+    }
+
+    public void remove( String uid )
+    {
+        save( listStoredServers().stream().filter( server -> !server.uid().equals( uid ) ).toList() );
+    }
+
+    /** Gives the built-in servers their default settings. The servers the user added stay. */
+    public void resetBuiltInServers()
+    {
+        save( Stream.concat( listBuiltInServers().stream(), listExternalServers().stream() ).toList() );
     }
 
     public Class<?> findImplementation( String name )
@@ -78,14 +125,8 @@ public class McpServerRepository
     public void save( List<McpServerDescriptor> servers )
     {
         String json = McpServerDescriptorUtilities.toJson( servers );
-        getPreferenceStore().setValue( PreferenceConstants.ASSISTAI_DEFINED_MCP_SERVERS, json );
+        getPreferenceStore().setValue( McpPreferenceConstants.ASSISTAI_DEFINED_MCP_SERVERS, json );
         logger.info( "MCP Servers Updated" );
-    }
-
-    public void setToDefault()
-    {
-        getPreferenceStore().setToDefault( PreferenceConstants.ASSISTAI_DEFINED_MCP_SERVERS );
-        logger.info( "MCP Servers re-set to defaults" );
     }
 
     public List<String> listToolsForServer( String serverName )

@@ -357,16 +357,20 @@ Tests that use Eclipse workspace, JDT, UI, platform, or OSGi runtime services mu
 Each MCP server can have individual tools enabled or disabled to reduce token overhead or exclude irrelevant tools.
 
 1. Navigate to *Window > Preferences > Assist AI > MCP Servers*
-2. Select a server (works for both built-in and user-defined)
+2. Select a server
 3. In the **Tools** section, uncheck tools you want to exclude
 
-Changes take effect immediately -- both the internal MCP client and the HTTP server restart automatically. Excluded tools won't appear in `tools/list` responses.
+Changes are stored at once, and the servers restart by themselves a moment later. Excluded tools won't appear in `tools/list` responses.
+
+### Tool Result Format
+
+*Tool Results* under *Window > Preferences > Assist AI > HTTP MCP Server* decides whether external agents receive the result of a tool as text, as structured JSON, or both. The chat uses the setting of its model instead.
 
 ### Adding External MCP Servers
 
-AssistAI is also an MCP *client* -- you can connect external MCP servers (stdio-based) and use their tools through any of the supported LLMs.
+AssistAI's chat is also an MCP *client* -- you can connect external MCP servers (stdio-based) and use their tools through any of the supported LLMs. External agents do not see these servers.
 
-1. Open *Window > Preferences > Assist AI > MCP Servers* and click **Add**
+1. Open *Window > Preferences > Assist AI > External MCP Servers* and click **Add**
 2. Configure the server:
    ```
    Name: server-filesystem
