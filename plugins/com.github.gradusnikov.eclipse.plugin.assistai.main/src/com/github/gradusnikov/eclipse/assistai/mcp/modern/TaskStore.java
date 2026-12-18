@@ -196,7 +196,7 @@ public final class TaskStore
             }
             if ( entry.cancelRequested || ( work != null && work.isCancelled() ) )
             {
-                entry.terminal = new TaskView( entry.taskId, operationId, CANCELLED, "Cancelled (" + operationId + ")", entry.createdAt, ended,
+                entry.terminal = new TaskView( entry.taskId, operationId, CANCELLED, entry.operation.cancelledMessage(), entry.createdAt, ended,
                         null, null );
             }
             else if ( error != null )
@@ -249,7 +249,7 @@ public final class TaskStore
             }
             entry.cancelRequested = true;
         }
-        entry.operation.cancel();
+        entry.operation.cancel( "by tasks/cancel" );
         return true;
     }
 

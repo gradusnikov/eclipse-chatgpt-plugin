@@ -54,7 +54,7 @@ public class McpHttpServerPreferencePresenter
      * @param enabled whether the server is enabled
      */
     public void savePreferences(int port, String hostname, String token, String toolPrefix, boolean enabled,
-            ConfirmationPolicy confirmationPolicy, int confirmationTimeoutSeconds)
+            ConfirmationPolicy confirmationPolicy, int confirmationTimeoutSeconds, boolean progressViewJobs)
     {
         HttpMcpServerPreferences preferences = new HttpMcpServerPreferences(port, hostname, token, toolPrefix);
         preferencesProvider.save(preferences);
@@ -62,6 +62,8 @@ public class McpHttpServerPreferencePresenter
         // Both settings are read when a confirmation is asked, by the HTTP servers and
         // the in-Eclipse chat alike, so they apply without rebuilding anything.
         preferencesProvider.saveConfirmation(confirmationPolicy, confirmationTimeoutSeconds);
+        // Read at every long tool call, so it applies to the next one.
+        preferencesProvider.setProgressViewJobs(progressViewJobs);
         
         logger.info( "MCP Http server preferences updated" );
         initializeView( view );
@@ -100,6 +102,7 @@ public class McpHttpServerPreferencePresenter
             view.updateHttpMcpPreferences( preferencesProvider.get() );
             view.updateHttpMcpEnbled( preferencesProvider.isEnabled() );
             view.updateConfirmation( preferencesProvider.getConfirmationPolicy(), preferencesProvider.getConfirmationTimeoutSeconds() );
+            view.updateProgressViewJobs( preferencesProvider.isProgressViewJobs() );
             view.updateServerStatus( httpServerRegistry.isRunning() );
             view.updateEnabledEndpoints( httpServerRegistry.listEndpoints() );
         }
