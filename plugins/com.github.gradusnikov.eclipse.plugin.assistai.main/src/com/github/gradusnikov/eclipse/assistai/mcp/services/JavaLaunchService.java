@@ -1524,7 +1524,7 @@ public class JavaLaunchService
 
             StackTraceResponse.Frame frame = describeFrame( launch, frames[0], 0 );
 
-            IJavaProject javaProject = evaluationProject( launch );
+            IJavaProject javaProject = evaluationProject( launch, javaFrame );
             if ( javaProject == null )
             {
                 return EvaluationResponse.failed( nameOrClass, expression, launchName, usedThread, frame,
@@ -1633,30 +1633,90 @@ public class JavaLaunchService
     }
 
     /**
-     * The Java project the expression is compiled against: the one the launch names, or
-     * failing that the first in the workspace, which is what the compiler needs to
-     * resolve names the frame's own classpath does not.
+     * The Java project the expression is compiled against.
+     * <p>
+     * JDT compiles the expression inside a copy of the frame's declaring type, so the
+     * project has to see that type and everything it uses. In order:
+     * <ol>
+     * <li>the project of the frame's source, as the launch's source locator finds it -
+     * what Eclipse's Display view uses;</li>
+     * <li>the project the launch configuration names;</li>
+     * <li>a workspace project that contains the frame's declaring type;</li>
+     * <li>the first Java project of the workspace.</li>
+     * </ol>
+     * A PDE (Eclipse Application) launch names no project, so before the source locator
+     * was asked, every evaluation there was compiled against the first project of the
+     * workspace. That project could not resolve the frame's types, and JDT answered
+     * every expression, even {@code this.toString()}, with "Evaluations must contain
+     * either an expression or a block of well-formed statements".
      */
-    private IJavaProject evaluationProject( ILaunch launch )
+    IJavaProject evaluationProject( ILaunch launch, IJavaStackFrame frame )
     {
-        String projectName = configurationAttribute( launch.getLaunchConfiguration(),
-                IJavaLaunchConfigurationConstants.ATTR_PROJECT_NAME );
-        if ( projectName != null )
+        IJavaProject fromSource = Optional.ofNullable( frameSource( launch, frame ) )
+                .map( location -> existingJavaProject( location.projectName() ) )
+                .orElse( null );
+        if ( fromSource != null )
         {
-            IJavaProject javaProject = JavaCore.create(
-                    ResourcesPlugin.getWorkspace().getRoot().getProject( projectName ) );
-            if ( javaProject != null && javaProject.exists() )
-            {
-                return javaProject;
-            }
+            return fromSource;
+        }
+
+        IJavaProject named = existingJavaProject( configurationAttribute( launch.getLaunchConfiguration(),
+                IJavaLaunchConfigurationConstants.ATTR_PROJECT_NAME ) );
+        if ( named != null )
+        {
+            return named;
         }
 
         try
         {
             IJavaProject[] projects = JavaCore.create( ResourcesPlugin.getWorkspace().getRoot() ).getJavaProjects();
+            String typeName = outerTypeName( frame );
+            if ( typeName != null )
+            {
+                for ( IJavaProject project : projects )
+                {
+                    IType type = project.findType( typeName );
+                    if ( type != null && project.equals( type.getJavaProject() ) )
+                    {
+                        return project;
+                    }
+                }
+            }
             return projects.length > 0 ? projects[0] : null;
         }
         catch ( CoreException e )
+        {
+            return null;
+        }
+    }
+
+    private static IJavaProject existingJavaProject( String projectName )
+    {
+        if ( projectName == null || projectName.isBlank() )
+        {
+            return null;
+        }
+        IJavaProject javaProject = JavaCore.create( ResourcesPlugin.getWorkspace().getRoot().getProject( projectName ) );
+        return javaProject != null && javaProject.exists() ? javaProject : null;
+    }
+
+    /**
+     * The top-level type the frame's method is declared in: findType does not take the
+     * binary name of a nested or anonymous class, and its outer type is in the same project.
+     */
+    private static String outerTypeName( IJavaStackFrame frame )
+    {
+        try
+        {
+            String name = frame.getDeclaringTypeName();
+            if ( name == null )
+            {
+                return null;
+            }
+            int nested = name.indexOf( '$' );
+            return nested < 0 ? name : name.substring( 0, nested );
+        }
+        catch ( DebugException e )
         {
             return null;
         }
