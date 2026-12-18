@@ -230,7 +230,7 @@ public class OperationRegistry
         {
             case COMPLETED -> sb.append( "\n" ).append( operation.getResultText() ).append( "\n" );
             case FAILED -> sb.append( "\nFailed: " ).append( rootMessage( operation.getFailure() ) ).append( "\n" );
-            case CANCELLED -> sb.append( "\nCancelled.\n" );
+            case CANCELLED -> sb.append( "\n" ).append( operation.cancelledMessage() ).append( "\n" );
             case RUNNING -> sb.append( "\nStill running. Poll again, or cancelOperation(operationId=\"" ).append( operation.getId() ).append( "\").\n" );
         }
 
@@ -366,7 +366,7 @@ public class OperationRegistry
         {
             return "Operation " + operationId + " already finished (" + operation.getState() + ").";
         }
-        operation.cancel();
+        operation.cancel( "by cancelOperation" );
         return "Cancellation requested for " + operationId + " (" + operation.getToolName() + ").\n" + "Poll getOperationStatus(operationId=\"" + operationId
                 + "\") to confirm it stopped.";
     }

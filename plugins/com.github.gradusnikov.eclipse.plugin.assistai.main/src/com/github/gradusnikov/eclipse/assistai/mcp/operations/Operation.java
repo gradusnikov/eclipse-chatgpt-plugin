@@ -84,6 +84,9 @@ public class Operation
 
     private volatile boolean cancelRequested;
 
+    /** Who cancelled, as a phrase ("by cancelOperation"), or null when not known. */
+    private volatile String cancelOrigin;
+
     private volatile Thread workerThread;
 
     /**
@@ -322,6 +325,17 @@ public class Operation
         return cancelRequested;
     }
 
+    /**
+     * What a caller is told about a cancelled operation, e.g.
+     * {@code "runJUnitPluginTests was cancelled (op-3) from the Eclipse Progress view."}
+     * It names the tool and the operation, which an exception's class name does not.
+     */
+    public String cancelledMessage()
+    {
+        String origin = cancelOrigin;
+        return toolName + " was cancelled (" + id + ")" + ( origin == null ? "" : " " + origin ) + ".";
+    }
+
     public CompletableFuture<Object> getFuture()
     {
         return future;
@@ -344,6 +358,25 @@ public class Operation
      */
     public void cancel()
     {
+        cancel( null );
+    }
+
+    /**
+     * Like {@link #cancel()}, recording who cancelled for {@link #cancelledMessage()}.
+     * Only the first cancellation's origin is kept.
+     *
+     * @param origin a phrase completing "was cancelled", such as
+     *               {@code "by cancelOperation"}, or null
+     */
+    public void cancel( String origin )
+    {
+        synchronized ( workerLock )
+        {
+            if ( !cancelRequested )
+            {
+                cancelOrigin = origin;
+            }
+        }
         cancelRequested = true;
         cancelHooks.forEach( this::runQuietly );
 

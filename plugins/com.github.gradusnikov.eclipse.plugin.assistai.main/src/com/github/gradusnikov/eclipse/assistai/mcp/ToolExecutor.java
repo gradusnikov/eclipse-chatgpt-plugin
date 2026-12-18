@@ -184,7 +184,7 @@ public class ToolExecutor
                     // without this the caller would wait forever.
                     if ( !operation.isCancelRequested() )
                     {
-                        operation.cancel();
+                        operation.cancel( "before it started" );
                     }
                     future.cancel( true );
                 }
@@ -422,7 +422,7 @@ public class ToolExecutor
         {
             if ( !operation.isCancelRequested() )
             {
-                operation.cancel();
+                operation.cancel( "from the Eclipse Progress view" );
             }
         }
 
