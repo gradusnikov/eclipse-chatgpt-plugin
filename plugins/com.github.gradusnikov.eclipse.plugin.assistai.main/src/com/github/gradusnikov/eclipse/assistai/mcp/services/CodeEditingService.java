@@ -93,6 +93,7 @@ import org.eclipse.ui.IEditorPart;
 import org.eclipse.ui.IFileEditorInput;
 import org.eclipse.ui.IWorkbench;
 import org.eclipse.ui.IWorkbenchPage;
+import org.eclipse.ui.IWorkbenchPart;
 import org.eclipse.ui.IWorkbenchWindow;
 import org.eclipse.ui.PartInitException;
 import org.eclipse.ui.PlatformUI;
@@ -153,6 +154,9 @@ public class CodeEditingService
 
     @Inject
     ResourceCache       resourceCache;
+
+    /** Shows edited files as the editor preferences ask; shared by every instance. */
+    McpEditors          editors = McpEditors.shared();
 
     /**
      * Creates a folder and any missing folders above it.
@@ -363,19 +367,21 @@ public class CodeEditingService
     }
 
     /**
-     * Completes an edit and reports the resulting resource version.
+     * Completes an edit and reports the resulting resource version. An editor that
+     * already shows the file is refreshed; opening and revealing is left to
+     * {@link #describeReveal}, so that each edit shows its file once.
      *
      * @param undoState the local-history state this edit displaced, or null when the
      *            edit created the file or history was unavailable
      */
-    private EditSynchronization synchronizeAfterEdit( IFile file, int revealLine, IFileState undoState ) throws CoreException
+    private EditSynchronization synchronizeAfterEdit( IFile file, IFileState undoState ) throws CoreException
     {
-        WorkspaceSync workspaceState = synchronizeAfterEditInternal( file, revealLine );
+        WorkspaceSync workspaceState = synchronizeAfterEditInternal( file );
         // Captured after the barrier, so it reflects the state the edit left behind.
         return new EditSynchronization( ResourceVersion.of( file ), workspaceState );
     }
 
-    private WorkspaceSync synchronizeAfterEditInternal( IFile file, int revealLine ) throws CoreException
+    private WorkspaceSync synchronizeAfterEditInternal( IFile file ) throws CoreException
     {
         file.refreshLocal( IResource.DEPTH_ZERO, null );
         ResourcesPlugin.getWorkspace().checkpoint( false );
@@ -391,11 +397,7 @@ public class CodeEditingService
         boolean cached = resourceCache.get( file ).isPresent();
         resourceCache.resourceChanged( file.getFullPath() );
 
-        sync.syncExec( () -> {
-            safeOpenEditor( file );
-            refreshEditor( file );
-            revealLineInEditor( file, revealLine );
-        } );
+        sync.syncExec( () -> refreshEditor( file ) );
 
         return new WorkspaceSync( file.isSynchronized( IResource.DEPTH_ZERO ), cached, jdtState );
     }
@@ -461,11 +463,8 @@ public class CodeEditingService
 
             IFile file = (IFile) resource;
 
-            // Try to refresh the editor if the file is open
-            sync.syncExec( () -> {
-                safeOpenEditor( file );
-                refreshEditor( file );
-            } );
+            // Refresh the editor if the file is open. A diff changes nothing, so it opens none.
+            sync.syncExec( () -> refreshEditor( file ) );
 
             // Read the original file content
             String originalContent = ResourceUtilities.readFileContent( file );
@@ -592,7 +591,7 @@ public class CodeEditingService
             formatUsingRegisteredEditor( file );
             String formatted = ResourceUtilities.readFileContent( file );
 
-            EditSynchronization synchronization = synchronizeAfterEdit( file, 1, currentHistoryState( file ) );
+            EditSynchronization synchronization = synchronizeAfterEdit( file, currentHistoryState( file ) );
             List<Diagnostic> diagnostics = new ArrayList<>();
 
             // The editor already wrote; this only describes what it did, so that a
@@ -653,6 +652,11 @@ public class CodeEditingService
                 }
 
                 IWorkbenchPage page = window.getActivePage();
+                // The Format command is the active editor's, so this opens and activates
+                // the editor whatever the bring-to-front preference says;
+                // McpEditors.afterFormat settles it afterwards.
+                boolean wasOpen = page.findEditor( new FileEditorInput( file ) ) != null;
+                IWorkbenchPart previousActive = page.getActivePart();
                 IEditorPart editor = IDE.openEditor( page, file );
                 page.activate( editor );
                 editor.setFocus();
@@ -680,6 +684,7 @@ public class CodeEditingService
                 handlerService.executeCommand( command, null );
                 editor.doSave( new NullProgressMonitor() );
                 formatterCommand.set( command.getId() );
+                editors.afterFormat( page, editor, wasOpen, previousActive );
             }
             catch ( Exception e )
             {
@@ -784,7 +789,7 @@ public class CodeEditingService
 
             aiIgnoreService.assertAccessAllowed( file );
 
-            EditSynchronization synchronization = synchronizeAfterEdit( file, 1, null );
+            EditSynchronization synchronization = synchronizeAfterEdit( file, null );
             ContentRange newRange = ContentRange.wholeDocument( new Document( created ) );
 
             List<Diagnostic> diagnostics = new ArrayList<>();
@@ -810,75 +815,6 @@ public class CodeEditingService
         }
     }
 
-
-    /**
-     * Safely opens a file in the editor, handling null cases, and brings the
-     * editor into focus.
-     * 
-     * @param file
-     *            The file to open
-     */
-    private void safeOpenEditor( IFile file )
-    {
-        Optional.ofNullable( PlatformUI.getWorkbench() ).map( IWorkbench::getActiveWorkbenchWindow ).map( IWorkbenchWindow::getActivePage ).ifPresent( page -> {
-            try
-            {
-                // Open the editor and get the editor reference
-                var editor = IDE.openEditor( page, file );
-                // Set focus to the editor
-                if ( editor != null )
-                {
-                    editor.setFocus();
-                }
-            }
-            catch ( PartInitException e )
-            {
-                // Log but don't propagate
-                logger.error( e.getMessage(), e );
-            }
-        } );
-    }
-
-    /**
-     * Opens a file in the editor and scrolls to the specified line, placing the
-     * cursor at the beginning of that line.
-     * 
-     * @param file
-     *            The file to open
-     * @param lineNumber
-     *            The 1-based line number to reveal
-     */
-    private void revealLineInEditor( IFile file, int lineNumber )
-    {
-        Optional.ofNullable( PlatformUI.getWorkbench() ).map( IWorkbench::getActiveWorkbenchWindow ).map( IWorkbenchWindow::getActivePage ).ifPresent( page -> {
-            try
-            {
-                var editor = IDE.openEditor( page, file );
-                if ( editor instanceof ITextEditor )
-                {
-                    var textEditor = (ITextEditor) editor;
-                    var provider = textEditor.getDocumentProvider();
-                    var document = provider.getDocument( textEditor.getEditorInput() );
-                    if ( document != null && lineNumber > 0 )
-                    {
-                        // Convert 1-based line to 0-based for IDocument
-                        int line = Math.min( lineNumber - 1, document.getNumberOfLines() - 1 );
-                        int offset = document.getLineOffset( line );
-                        textEditor.selectAndReveal( offset, 0 );
-                    }
-                    editor.setFocus();
-                }
-                else if ( editor != null )
-                {
-                    editor.setFocus();
-                }
-            }
-            catch ( Exception e )
-            {
-                logger.error( "Error revealing line in editor: " + e.getMessage() );
-            }
-        } );
-    }
 
     /**
      * Replaces a range of whole lines with new content.
@@ -993,7 +929,7 @@ public class CodeEditingService
             // Nothing may still be served from the cache under the old name.
             resourceCache.resourceChanged( previousPath );
 
-            EditSynchronization synchronization = synchronizeAfterEdit( newFile, 1, null );
+            EditSynchronization synchronization = synchronizeAfterEdit( newFile, null );
             List<Diagnostic> diagnostics = new ArrayList<>();
             EditorReveal reveal = describeReveal( newFile, new ContentRange( 1, 1, 1, 1 ), diagnostics );
 
@@ -1118,7 +1054,7 @@ public class CodeEditingService
             // caller addresses next - and all three kinds of change in
             // affectedResources, so the source file no longer has to be guessed at.
             resourceCache.resourceChanged( file.getFullPath() );
-            EditSynchronization synchronization = synchronizeAfterEdit( extractedFile, 1, null );
+            EditSynchronization synchronization = synchronizeAfterEdit( extractedFile, null );
             List<Diagnostic> diagnostics = new ArrayList<>();
             EditorReveal reveal = describeReveal( extractedFile, new ContentRange( 1, 1, 1, 1 ), diagnostics );
 
@@ -1335,7 +1271,7 @@ public class CodeEditingService
             // reports the renamed file - what the caller addresses next - and every
             // file whose references it rewrote in affectedResources.
             resourceCache.resourceChanged( file.getFullPath() );
-            EditSynchronization synchronization = synchronizeAfterEdit( newFile, 1, null );
+            EditSynchronization synchronization = synchronizeAfterEdit( newFile, null );
             List<Diagnostic> diagnostics = new ArrayList<>();
             EditorReveal reveal = describeReveal( newFile, new ContentRange( 1, 1, 1, 1 ), diagnostics );
 
@@ -1550,7 +1486,7 @@ public class CodeEditingService
             }
 
             resourceCache.resourceChanged( file.getFullPath() );
-            EditSynchronization synchronization = synchronizeAfterEdit( primary, line, null );
+            EditSynchronization synchronization = synchronizeAfterEdit( primary, null );
             List<Diagnostic> diagnostics = new ArrayList<>();
             EditorReveal reveal = describeReveal( primary, new ContentRange( line, 1, line, 1 ), diagnostics );
 
@@ -1759,7 +1695,7 @@ public class CodeEditingService
             // The declaring file stays where it is; every call site the refactoring
             // rewrote, in any project, is listed in affectedResources.
             resourceCache.resourceChanged( file.getFullPath() );
-            EditSynchronization synchronization = synchronizeAfterEdit( file, line, null );
+            EditSynchronization synchronization = synchronizeAfterEdit( file, null );
             List<Diagnostic> diagnostics = new ArrayList<>();
             EditorReveal reveal = describeReveal( file, new ContentRange( line, 1, line, 1 ), diagnostics );
 
@@ -2130,7 +2066,7 @@ public class CodeEditingService
             // reports the moved file - what the caller addresses next - and every file
             // whose references it rewrote in affectedResources.
             resourceCache.resourceChanged( file.getFullPath() );
-            EditSynchronization synchronization = synchronizeAfterEdit( newFile, 1, null );
+            EditSynchronization synchronization = synchronizeAfterEdit( newFile, null );
             List<Diagnostic> diagnostics = new ArrayList<>();
             EditorReveal reveal = describeReveal( newFile, new ContentRange( 1, 1, 1, 1 ), diagnostics );
 
@@ -2385,11 +2321,8 @@ public class CodeEditingService
 
             ICompilationUnit compilationUnit = (ICompilationUnit) javaElement;
 
-            // Refresh the editor if the file is open
-            sync.syncExec( () -> {
-                safeOpenEditor( file );
-                refreshEditor( file );
-            } );
+            // Refresh the editor if the file is open; the edit below shows the file.
+            sync.syncExec( () -> refreshEditor( file ) );
 
             // Get the original imports for comparison
             String originalSource = compilationUnit.getSource();
@@ -2438,7 +2371,7 @@ public class CodeEditingService
                 return applyTextEdits( projectName, filePath, IResource.NULL_STAMP, List.of( edit ), false, true );
             }
 
-            EditSynchronization synchronization = synchronizeAfterEdit( file, 1, currentHistoryState( file ) );
+            EditSynchronization synchronization = synchronizeAfterEdit( file, currentHistoryState( file ) );
             List<Diagnostic> diagnostics = new ArrayList<>();
 
             // Nothing to organize: report the untouched file in the fields a caller reads for any other edit.
@@ -2777,7 +2710,7 @@ public class CodeEditingService
             if ( sourceResource instanceof IFile )
             {
                 IFile newFile = root.getFile( destinationPath );
-                EditSynchronization synchronization = synchronizeAfterEdit( newFile, 1, null );
+                EditSynchronization synchronization = synchronizeAfterEdit( newFile, null );
                 List<Diagnostic> diagnostics = new ArrayList<>();
                 EditorReveal reveal = describeReveal( newFile, new ContentRange( 1, 1, 1, 1 ), diagnostics );
                 return resourceRelocated( newFile, before, affected, reveal,
@@ -4655,7 +4588,7 @@ public class CodeEditingService
 
             // After the write: this is the content the batch replaced.
             IFileState undoState = currentHistoryState( file );
-            EditSynchronization synchronization = synchronizeAfterEdit( file, combined.startLine(), undoState );
+            EditSynchronization synchronization = synchronizeAfterEdit( file, undoState );
 
             List<Diagnostic> diagnostics = new ArrayList<>();
             EditorReveal reveal = describeReveal( file, combined, diagnostics );
@@ -5078,13 +5011,21 @@ public class CodeEditingService
      */
     private EditorReveal describeReveal( IFile file, ContentRange range, List<Diagnostic> diagnostics )
     {
-        AtomicBoolean opened = new AtomicBoolean( false );
+        AtomicBoolean shown = new AtomicBoolean( false );
         try
         {
+            // The only place an edit opens an editor, and only as the editor
+            // preferences allow; opened reports whether an editor shows the change.
             sync.syncExec( () -> {
-                safeOpenEditor( file );
-                revealLineInEditor( file, range.startLine() );
-                opened.set( true );
+                try
+                {
+                    shown.set( editors.show( file, range.startLine() ).visible() );
+                }
+                catch ( PartInitException e )
+                {
+                    // As before: a file no editor can open is not a failed edit.
+                    logger.error( e.getMessage(), e );
+                }
             } );
         }
         catch ( RuntimeException e )
@@ -5093,7 +5034,11 @@ public class CodeEditingService
                     "The edit was applied, but the editor could not be revealed: " + e.getMessage() ) );
             return EditorReveal.none();
         }
-        return new EditorReveal( opened.get(), range,
+        if ( !shown.get() )
+        {
+            return EditorReveal.none();
+        }
+        return new EditorReveal( true, range,
                 new EditorPosition( range.endLine(), range.endColumn() ) );
     }
 

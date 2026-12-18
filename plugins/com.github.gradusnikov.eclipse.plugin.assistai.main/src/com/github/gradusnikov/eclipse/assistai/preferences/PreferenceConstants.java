@@ -25,6 +25,12 @@ public class PreferenceConstants
     public static final String ASSISTAI_MCP_CONFIRMATION_POLICY = "AssistAIMcpConfirmationPolicy";
     // Seconds to wait for the user to answer a confirmation before refusing the call.
     public static final String ASSISTAI_MCP_CONFIRMATION_TIMEOUT_SECONDS = "AssistAIMcpConfirmationTimeoutSeconds";
+    // What happens to the editor of a file an MCP tool changed: a McpEditorPolicy name.
+    public static final String ASSISTAI_MCP_EDITOR_POLICY = "AssistAIMcpEditorPolicy";
+    // How many editors opened by MCP tools stay open under McpEditorPolicy.KEEP_AT_MOST_N.
+    public static final String ASSISTAI_MCP_EDITOR_KEEP_MAX = "AssistAIMcpEditorKeepMax";
+    // Whether showing an MCP edit activates its editor.
+    public static final String ASSISTAI_MCP_EDITOR_BRING_TO_FRONT = "AssistAIMcpEditorBringToFront";
 
     // Code Completion preferences
     public static final String ASSISTAI_COMPLETION_ENABLED = "AssistAICompletionEnabled";
