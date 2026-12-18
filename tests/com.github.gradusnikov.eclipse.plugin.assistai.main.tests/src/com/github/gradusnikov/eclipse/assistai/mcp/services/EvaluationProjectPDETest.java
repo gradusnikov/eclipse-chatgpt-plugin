@@ -21,6 +21,7 @@ import org.eclipse.core.resources.IncrementalProjectBuilder;
 import org.eclipse.core.resources.ResourcesPlugin;
 import org.eclipse.core.runtime.ILog;
 import org.eclipse.core.runtime.NullProgressMonitor;
+import org.eclipse.core.runtime.preferences.InstanceScope;
 import org.eclipse.debug.core.DebugPlugin;
 import org.eclipse.debug.core.ILaunch;
 import org.eclipse.debug.core.ILaunchConfiguration;
@@ -114,6 +115,11 @@ public class EvaluationProjectPDETest
     @BeforeEach
     public void setUp() throws Exception
     {
+        // Suspending at the breakpoint asks whether to switch to the Debug perspective. The
+        // question comes from a UI job, so whether it lands inside the test depends on timing.
+        InstanceScope.INSTANCE.getNode( "org.eclipse.debug.ui" )
+                .put( "org.eclipse.debug.ui.switch_perspective_on_suspend", "never" );
+
         IWorkspaceRoot root = ResourcesPlugin.getWorkspace().getRoot();
         String suffix = UUID.randomUUID().toString().substring( 0, 8 );
 
