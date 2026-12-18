@@ -413,6 +413,10 @@ secret/
 **/credentials.json
 ```
 
+#### Patterns for All Projects
+
+Patterns under *Window > Preferences > Assist AI > File Access* apply to every project, including projects without an ignore file. By default they exclude private keys, `.env` files and common credential files.
+
 #### Disabling AI for an Entire Project
 
 Create an empty `.noai` file in the project root. When present, all AI access to the project is denied â no pattern matching is performed.
@@ -440,9 +444,9 @@ Rules are evaluated in order; the **last matching rule wins**. Negation patterns
 
 #### Behavior
 
-- Rules are cached per project and automatically reloaded when `.aiignore` or `.noai` files change
+- Rules are cached per project and automatically reloaded when an ignore file, `.noai` or the preferences change
 - Excluded files cause MCP tools to throw an `AiAccessDeniedException` with a descriptive message
-- Global patterns from preferences are prepended to per-project rules
+- Global patterns are evaluated before a project's own rules, so a project can add to them or override them with `!`
 
 
 ## Built-in Chat View

@@ -22,6 +22,7 @@ import org.eclipse.core.runtime.CoreException;
 import org.eclipse.core.runtime.ILog;
 import org.eclipse.e4.core.di.annotations.Creatable;
 import org.eclipse.jface.preference.IPreferenceStore;
+import org.eclipse.jface.util.IPropertyChangeListener;
 import org.eclipse.jgit.ignore.FastIgnoreRule;
 
 import com.github.gradusnikov.eclipse.assistai.Activator;
@@ -42,6 +43,7 @@ import jakarta.inject.Singleton;
 public class AiIgnoreService implements IResourceChangeListener
 {
     private static final String DEFAULT_IGNORE_FILENAME = ".aiignore";
+    private static final String LEGACY_IGNORE_FILENAME = ".aiexclude";
     private static final String NOAI_FILENAME = ".noai";
 
     @Inject
@@ -49,16 +51,26 @@ public class AiIgnoreService implements IResourceChangeListener
 
     private final Map<IProject, ProjectIgnoreRules> rulesCache = new ConcurrentHashMap<>();
 
+    private final IPropertyChangeListener preferenceListener = event -> {
+        if (PreferenceConstants.ASSISTAI_GLOBAL_EXCLUDE_PATTERNS.equals(event.getProperty())
+                || PreferenceConstants.ASSISTAI_IGNORE_FILENAME.equals(event.getProperty()))
+        {
+            rulesCache.clear();
+        }
+    };
+
     @PostConstruct
     public void init()
     {
         ResourcesPlugin.getWorkspace().addResourceChangeListener(this, IResourceChangeEvent.POST_CHANGE);
+        Activator.getDefault().getPreferenceStore().addPropertyChangeListener(preferenceListener);
     }
 
     @PreDestroy
     public void dispose()
     {
         ResourcesPlugin.getWorkspace().removeResourceChangeListener(this);
+        Activator.getDefault().getPreferenceStore().removePropertyChangeListener(preferenceListener);
         rulesCache.clear();
     }
 
@@ -187,7 +199,8 @@ public class AiIgnoreService implements IResourceChangeListener
                     if (resource.getType() == IResource.FILE)
                     {
                         String name = resource.getName();
-                        if (name.equals(getIgnoreFileName()) || name.equals(NOAI_FILENAME))
+                        if (name.equals(getIgnoreFileName()) || name.equals(DEFAULT_IGNORE_FILENAME)
+                                || name.equals(LEGACY_IGNORE_FILENAME) || name.equals(NOAI_FILENAME))
                         {
                             invalidateCache(resource.getProject());
                         }
@@ -221,31 +234,25 @@ public class AiIgnoreService implements IResourceChangeListener
         String ignoreFileName = getIgnoreFileName();
         IFile ignoreFile = project.getFile(ignoreFileName);
 
+        if (!ignoreFile.exists() && !DEFAULT_IGNORE_FILENAME.equals(ignoreFileName))
+        {
+            ignoreFile = project.getFile(DEFAULT_IGNORE_FILENAME);
+        }
         if (!ignoreFile.exists())
         {
-            // Also check for .aiexclude as a fallback
-            if (!DEFAULT_IGNORE_FILENAME.equals(ignoreFileName))
-            {
-                ignoreFile = project.getFile(DEFAULT_IGNORE_FILENAME);
-            }
-            if (!ignoreFile.exists())
-            {
-                ignoreFile = project.getFile(".aiexclude");
-            }
-            if (!ignoreFile.exists())
-            {
-                return ProjectIgnoreRules.empty();
-            }
+            ignoreFile = project.getFile(LEGACY_IGNORE_FILENAME);
         }
 
+        // The global patterns protect every project, with or without a file of its own. They
+        // come first, so a project's file can add to them or, with '!', override them.
         List<FastIgnoreRule> rules = new ArrayList<>();
-        List<String> globalPatterns = getGlobalExcludePatterns();
-        for (String pattern : globalPatterns)
+        for (String pattern : getGlobalExcludePatterns())
         {
-            if (!pattern.isBlank())
-            {
-                rules.add(new FastIgnoreRule(pattern.trim()));
-            }
+            rules.add(new FastIgnoreRule(pattern));
+        }
+        if (!ignoreFile.exists())
+        {
+            return new ProjectIgnoreRules(rules, false);
         }
 
         try (InputStream is = ignoreFile.getContents();
@@ -264,8 +271,8 @@ public class AiIgnoreService implements IResourceChangeListener
         }
         catch (IOException | CoreException e)
         {
+            // What was read so far still applies; dropping it would open up the project.
             logger.error("Error reading AI ignore file: " + e.getMessage(), e);
-            return ProjectIgnoreRules.empty();
         }
 
         return new ProjectIgnoreRules(rules, false);

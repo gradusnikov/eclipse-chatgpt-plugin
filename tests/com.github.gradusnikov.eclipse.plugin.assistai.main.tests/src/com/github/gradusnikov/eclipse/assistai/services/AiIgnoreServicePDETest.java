@@ -1,5 +1,12 @@
 package com.github.gradusnikov.eclipse.assistai.services;
 
+import com.github.gradusnikov.eclipse.assistai.preferences.PreferenceConstants;
+import com.github.gradusnikov.eclipse.assistai.Activator;
+import org.eclipse.core.runtime.NullProgressMonitor;
+import org.eclipse.core.resources.ResourcesPlugin;
+import org.eclipse.core.resources.IProject;
+import java.util.UUID;
+import java.io.ByteArrayInputStream;
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.util.List;
@@ -131,5 +138,80 @@ class AiIgnoreServicePDETest
         AiAccessDeniedException ex = new AiAccessDeniedException("test message");
         assertEquals("test message", ex.getMessage());
         assertInstanceOf(RuntimeException.class, ex);
+    }
+
+    // ---- rules of a real project -------------------------------------------
+
+    private static void withProject(String globalPatterns, ProjectTest test) throws Exception
+    {
+        var monitor = new NullProgressMonitor();
+        var store = Activator.getDefault().getPreferenceStore();
+        IProject project = ResourcesPlugin.getWorkspace().getRoot().getProject("AiIgnoreTest_" + UUID.randomUUID());
+        // Not through injection: that hands out the one instance every other test uses, and
+        // disposing it would stop it from listening.
+        var service = new AiIgnoreService();
+        service.logger = Activator.getDefault().getLog();
+        service.init();
+        try
+        {
+            store.setValue(PreferenceConstants.ASSISTAI_GLOBAL_EXCLUDE_PATTERNS, globalPatterns);
+            project.create(monitor);
+            project.open(monitor);
+            test.run(service, project);
+        }
+        finally
+        {
+            service.dispose();
+            store.setToDefault(PreferenceConstants.ASSISTAI_GLOBAL_EXCLUDE_PATTERNS);
+            project.delete(true, true, monitor);
+        }
+    }
+
+    private interface ProjectTest
+    {
+        void run(AiIgnoreService service, IProject project) throws Exception;
+    }
+
+    private static void write(IProject project, String name, String content) throws Exception
+    {
+        project.getFile(name).create(new ByteArrayInputStream(content.getBytes()), true, new NullProgressMonitor());
+    }
+
+    @Test
+    void testGlobalPatternsProtectAProjectWithoutAnIgnoreFile() throws Exception
+    {
+        withProject("**/application.properties\n# a comment\n*.pem", (service, project) -> {
+            assertTrue(service.isExcluded(project, "src/main/resources/application.properties"));
+            assertTrue(service.isExcluded(project, "server.pem"));
+            assertFalse(service.isExcluded(project, "src/Main.java"));
+        });
+    }
+
+    @Test
+    void testAProjectFileAddsToTheGlobalPatternsAndOverridesThem() throws Exception
+    {
+        withProject("*.pem\n*.key", (service, project) -> {
+            assertFalse(service.isExcluded(project, "notes.txt"));
+
+            write(project, ".aiignore", "notes.txt\n!public.pem\n");
+
+            assertTrue(service.isExcluded(project, "notes.txt"));
+            assertTrue(service.isExcluded(project, "server.key"));
+            assertTrue(service.isExcluded(project, "server.pem"));
+            assertFalse(service.isExcluded(project, "public.pem"));
+        });
+    }
+
+    @Test
+    void testChangedGlobalPatternsApplyAtOnce() throws Exception
+    {
+        withProject("*.pem", (service, project) -> {
+            assertFalse(service.isExcluded(project, "notes.txt"));
+
+            Activator.getDefault().getPreferenceStore().setValue(PreferenceConstants.ASSISTAI_GLOBAL_EXCLUDE_PATTERNS, "*.txt");
+
+            assertTrue(service.isExcluded(project, "notes.txt"));
+            assertFalse(service.isExcluded(project, "server.pem"));
+        });
     }
 }
