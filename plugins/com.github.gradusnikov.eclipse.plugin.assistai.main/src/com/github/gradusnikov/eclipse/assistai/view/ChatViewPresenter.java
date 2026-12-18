@@ -70,6 +70,7 @@ import com.github.gradusnikov.eclipse.assistai.prompt.Prompts;
 import com.github.gradusnikov.eclipse.assistai.resources.IResourceCacheListener;
 import com.github.gradusnikov.eclipse.assistai.resources.ResourceCache;
 import com.github.gradusnikov.eclipse.assistai.resources.ResourceCacheEvent;
+import com.github.gradusnikov.eclipse.assistai.tools.LineDelimiters;
 import com.github.gradusnikov.eclipse.assistai.tools.ResourceUtilities;
 import com.github.gradusnikov.eclipse.assistai.view.ChatView.NotificationType;
 
@@ -518,7 +519,8 @@ public class ChatViewPresenter implements IResourceCacheListener
                             IFile newFile = newFilePage.createNewFile();
                             if ( newFile != null )
                             {
-                                try ( InputStream stream = new ByteArrayInputStream( codeBlock.getBytes( StandardCharsets.UTF_8 ) ) )
+                                String content = LineDelimiters.forNewFile( newFile.getProject(), codeBlock );
+                                try ( InputStream stream = new ByteArrayInputStream( content.getBytes( StandardCharsets.UTF_8 ) ) )
                                 {
                                     newFile.setContents( stream, true, true, null );
                                     logger.info( "New file created at: " + newFile.getFullPath().toString() );

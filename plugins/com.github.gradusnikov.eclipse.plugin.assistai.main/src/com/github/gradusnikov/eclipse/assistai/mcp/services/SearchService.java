@@ -27,6 +27,7 @@ import org.eclipse.search.core.text.TextSearchRequestor;
 import org.eclipse.search.core.text.TextSearchScope;
 
 import com.github.gradusnikov.eclipse.assistai.services.AiIgnoreService;
+import com.github.gradusnikov.eclipse.assistai.tools.LineDelimiters;
 import com.github.gradusnikov.eclipse.assistai.tools.LineOffsets;
 import com.github.gradusnikov.eclipse.assistai.tools.LineOffsets.LineInfo;
 import com.github.gradusnikov.eclipse.assistai.tools.ResourceUtilities;
@@ -225,7 +226,8 @@ public class SearchService
         }
 
         return new PendingReplacement(file, matchesFound, replacements,
-                original.replace(containingText, replacementText));
+                original.replace(containingText,
+                        LineDelimiters.asIn(original, file.getProject(), replacementText)));
     }
 
     private static void writeFile(IFile file, String modified) throws CoreException, IOException

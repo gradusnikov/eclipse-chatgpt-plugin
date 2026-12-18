@@ -37,7 +37,7 @@ public class EclipseCodeEditingMcpServer
     @Inject
     private CodeEditingService codeEditingService;
 
-    @Tool(name="createFile", description="Create and open a new file in a specified project, creating any missing parent folders. Fails if the file already exists - use replaceFileContent to overwrite one.", type="object", outputType=EditResult.class)
+    @Tool(name="createFile", description="Create and open a new file in a specified project, creating any missing parent folders. Fails if the file already exists - use replaceFileContent to overwrite one. Line breaks are written with the delimiter set on the project or workspace, or as sent when neither sets one.", type="object", outputType=EditResult.class)
     public EditResult createFile(
         @ToolParam(name="projectName", description="The name of the project where the file should be created", required=true) String projectName,
         @ToolParam(name="filePath", description="The path to the file relative to the project root. Do not include project name!", required=true) String filePath,
@@ -98,6 +98,7 @@ public class EclipseCodeEditingMcpServer
 
     @Tool(name="applyTextEdits", description="Applies several replacements to one file as a single transaction: either all of them apply or none do. "
             + "Overlapping ranges are rejected. The file is written once, so the whole batch is one Local History entry and one undo point. "
+            + "Line breaks in the replacements are written the way the file already writes them. "
             + "Prefer this over repeated replaceString calls when changing several places in the same file.", type="object",
             outputType=EditResult.class)
     public EditResult applyTextEdits(
@@ -399,6 +400,7 @@ public class EclipseCodeEditingMcpServer
     }
 
     @Tool(name="replaceFileContent", description="Replaces the entire content of a file with new content. "
+            + "Line breaks are written the way the file already writes them; use normalizeLineDelimiters to change that. "
             + "Pass expectedModificationStamp from a previous read to reject the edit if the file changed since.", type="object",
             outputType=EditResult.class)
     public EditResult replaceFileContent(

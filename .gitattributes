@@ -1,0 +1,8 @@
+# Text files are LF in the repository and in every checkout, whatever core.autocrlf says.
+# Git for Windows sets autocrlf=true system-wide, and EGit honours it, so without this a
+# pull on Windows writes CRLF files that git elsewhere reports as modified.
+* text=auto eol=lf
+
+# cmd.exe needs CRLF.
+*.cmd text eol=crlf
+*.bat text eol=crlf
