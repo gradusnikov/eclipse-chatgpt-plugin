@@ -32,6 +32,11 @@ import io.modelcontextprotocol.modern.McpSchema;
  * once, for {@link #RETENTION} after it ends - however many operations finish in the
  * meantime. A task that is still working is never expired.
  * <p>
+ * The task id starts with the operation's id ({@code op-12-<random>}), and every view
+ * of the task names that operation, so a client that shows only the task still leads
+ * to {@code getOperationStatus} - for progress, intermediate results and output paging
+ * - and to {@code cancelOperation}. The random part keeps the task id unguessable.
+ * <p>
  * Status follows the extension's rules: a tool result - even one with
  * {@code isError: true} - is {@code completed}; {@code failed} is reserved for a
  * protocol-level error (here: a result that could not be produced at all); a task
@@ -62,6 +67,7 @@ public final class TaskStore
      * A snapshot of a task.
      *
      * @param taskId        its id
+     * @param operationId   the id of the operation doing the work
      * @param status        one of the status constants
      * @param statusMessage a human-readable progress line, or {@code null}
      * @param createdAt     when it was created
@@ -69,7 +75,7 @@ public final class TaskStore
      * @param result        the final tool result, for {@code completed}
      * @param error         the protocol error, for {@code failed}
      */
-    public record TaskView( String taskId, String status, String statusMessage, Instant createdAt, Instant lastUpdatedAt,
+    public record TaskView( String taskId, String operationId, String status, String statusMessage, Instant createdAt, Instant lastUpdatedAt,
             Map<String, Object> result, JSONRPCError error )
     {
     }
@@ -147,7 +153,7 @@ public final class TaskStore
     public String create( String server, Operation operation, CompletableFuture<io.modelcontextprotocol.spec.McpSchema.CallToolResult> result )
     {
         purgeExpired();
-        String taskId = UUID.randomUUID().toString();
+        String taskId = operation.getId() + "-" + UUID.randomUUID();
         Entry entry = new Entry( taskId, server, operation, clock.instant() );
         tasks.put( taskId, entry );
         result.whenComplete( ( value, failure ) -> end( entry, value, failure ) );
@@ -181,6 +187,7 @@ public final class TaskStore
         }
         Instant ended = clock.instant();
         var work = entry.operation.getFuture();
+        String operationId = entry.operation.getId();
         synchronized ( entry )
         {
             if ( entry.terminal != null )
@@ -189,15 +196,18 @@ public final class TaskStore
             }
             if ( entry.cancelRequested || ( work != null && work.isCancelled() ) )
             {
-                entry.terminal = new TaskView( entry.taskId, CANCELLED, "Cancelled", entry.createdAt, ended, null, null );
+                entry.terminal = new TaskView( entry.taskId, operationId, CANCELLED, "Cancelled (" + operationId + ")", entry.createdAt, ended,
+                        null, null );
             }
             else if ( error != null )
             {
-                entry.terminal = new TaskView( entry.taskId, FAILED, error.message(), entry.createdAt, ended, null, error );
+                entry.terminal = new TaskView( entry.taskId, operationId, FAILED, error.message() + " (" + operationId + ")", entry.createdAt,
+                        ended, null, error );
             }
             else
             {
-                entry.terminal = new TaskView( entry.taskId, COMPLETED, null, entry.createdAt, ended, converted, null );
+                entry.terminal = new TaskView( entry.taskId, operationId, COMPLETED, "Completed (" + operationId + ")", entry.createdAt, ended,
+                        converted, null );
             }
         }
         // A store nobody polls any more - its server disabled, say - must still let go of
@@ -266,7 +276,18 @@ public final class TaskStore
         {
             return terminal;
         }
-        return new TaskView( entry.taskId, WORKING, entry.operation.getProgress(), entry.createdAt, entry.createdAt, null, null );
+        return new TaskView( entry.taskId, entry.operation.getId(), WORKING, workingMessage( entry.operation ), entry.createdAt, entry.createdAt,
+                null, null );
+    }
+
+    /**
+     * @return the operation's id, and its progress line if it has one: a client that
+     *         shows the task's status shows where to poll the operation
+     */
+    private static String workingMessage( Operation operation )
+    {
+        String progress = operation.getProgress();
+        return progress == null || progress.isBlank() ? "Running as " + operation.getId() : operation.getId() + ": " + progress;
     }
 
     void purgeExpired()
