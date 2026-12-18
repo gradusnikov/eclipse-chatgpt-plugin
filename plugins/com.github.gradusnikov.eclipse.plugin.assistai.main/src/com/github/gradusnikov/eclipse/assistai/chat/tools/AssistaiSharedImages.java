@@ -1,4 +1,4 @@
-package com.github.gradusnikov.eclipse.assistai.tools;
+package com.github.gradusnikov.eclipse.assistai.chat.tools;
 
 import java.net.URI;
 import java.net.URISyntaxException;

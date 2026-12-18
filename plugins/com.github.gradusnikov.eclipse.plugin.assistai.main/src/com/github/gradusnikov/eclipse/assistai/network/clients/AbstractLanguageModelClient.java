@@ -8,7 +8,7 @@ import org.eclipse.core.runtime.ILog;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.gradusnikov.eclipse.assistai.chat.ConversationContext;
-import com.github.gradusnikov.eclipse.assistai.mcp.local.InMemoryMcpClientRetistry;
+import com.github.gradusnikov.eclipse.assistai.chat.mcp.InMemoryMcpClientRetistry;
 import com.github.gradusnikov.eclipse.assistai.models.ModelApiDescriptor;
 import com.github.gradusnikov.eclipse.assistai.prompt.PromptRepository;
 import com.github.gradusnikov.eclipse.assistai.resources.ResourceCache;

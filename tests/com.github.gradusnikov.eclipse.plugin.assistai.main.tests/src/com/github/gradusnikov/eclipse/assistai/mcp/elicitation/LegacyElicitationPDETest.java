@@ -22,8 +22,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 import com.github.gradusnikov.eclipse.assistai.mcp.McpServerFactory;
+import com.github.gradusnikov.eclipse.assistai.mcp.ToolResponseFormat;
 import com.github.gradusnikov.eclipse.assistai.mcp.operations.OperationRegistry;
-import com.github.gradusnikov.eclipse.assistai.models.ToolResponseFormat;
 
 import io.modelcontextprotocol.client.McpClient;
 import io.modelcontextprotocol.client.McpSyncClient;

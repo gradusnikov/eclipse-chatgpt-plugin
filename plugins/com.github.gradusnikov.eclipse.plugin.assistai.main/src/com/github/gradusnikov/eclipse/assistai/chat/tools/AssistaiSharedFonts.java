@@ -1,4 +1,4 @@
-package com.github.gradusnikov.eclipse.assistai.tools;
+package com.github.gradusnikov.eclipse.assistai.chat.tools;
 
 import java.io.ByteArrayInputStream;
 import java.nio.file.Paths;

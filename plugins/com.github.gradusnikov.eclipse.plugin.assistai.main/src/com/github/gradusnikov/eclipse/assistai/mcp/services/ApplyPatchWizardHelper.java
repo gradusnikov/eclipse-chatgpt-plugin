@@ -1,4 +1,4 @@
-package com.github.gradusnikov.eclipse.assistai.view;
+package com.github.gradusnikov.eclipse.assistai.mcp.services;
 
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;

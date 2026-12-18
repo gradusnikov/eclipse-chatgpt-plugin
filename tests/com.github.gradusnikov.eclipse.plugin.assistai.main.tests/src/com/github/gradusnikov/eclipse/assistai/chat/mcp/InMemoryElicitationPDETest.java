@@ -1,4 +1,4 @@
-package com.github.gradusnikov.eclipse.assistai.mcp.local;
+package com.github.gradusnikov.eclipse.assistai.chat.mcp;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -18,7 +18,10 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
+import com.github.gradusnikov.eclipse.assistai.chat.mcp.InMemoryClientServerFactory;
+import com.github.gradusnikov.eclipse.assistai.chat.mcp.InMemoryTransport;
 import com.github.gradusnikov.eclipse.assistai.mcp.McpServerFactory;
+import com.github.gradusnikov.eclipse.assistai.mcp.ToolResponseFormat;
 import com.github.gradusnikov.eclipse.assistai.mcp.elicitation.ConfirmTestTools;
 import com.github.gradusnikov.eclipse.assistai.mcp.elicitation.ConfirmationForm;
 import com.github.gradusnikov.eclipse.assistai.mcp.elicitation.ConfirmationGate;
@@ -26,7 +29,6 @@ import com.github.gradusnikov.eclipse.assistai.mcp.elicitation.ConfirmationPolic
 import com.github.gradusnikov.eclipse.assistai.mcp.elicitation.DialogElicitationHandler;
 import com.github.gradusnikov.eclipse.assistai.mcp.elicitation.UserPrompter.Decision;
 import com.github.gradusnikov.eclipse.assistai.mcp.operations.OperationRegistry;
-import com.github.gradusnikov.eclipse.assistai.models.ToolResponseFormat;
 import com.github.gradusnikov.eclipse.assistai.testsupport.DialogExpectation;
 import com.github.gradusnikov.eclipse.assistai.testsupport.TestDialogInterceptor;
 

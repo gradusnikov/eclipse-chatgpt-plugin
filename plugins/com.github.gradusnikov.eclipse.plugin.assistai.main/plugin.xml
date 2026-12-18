@@ -46,7 +46,7 @@
             id="com.github.gradusnikov.eclipse.assistai.preferences.AiAccessPreferencePage"
             name="File Access"
             category="com.github.gradusnikov.eclipse.assistai.preferences.OpenAIPreferencePage"
-            class="com.github.gradusnikov.eclipse.assistai.preferences.AiAccessPreferencePage">
+            class="com.github.gradusnikov.eclipse.assistai.preferences.mcp.AiAccessPreferencePage">
         </page>
    </extension>
    <extension

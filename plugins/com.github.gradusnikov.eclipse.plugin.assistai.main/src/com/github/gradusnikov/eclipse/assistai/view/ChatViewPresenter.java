@@ -1,6 +1,6 @@
 package com.github.gradusnikov.eclipse.assistai.view;
 
-import static com.github.gradusnikov.eclipse.assistai.tools.ImageUtilities.createPreview;
+import static com.github.gradusnikov.eclipse.assistai.chat.tools.ImageUtilities.createPreview;
 
 import java.io.ByteArrayInputStream;
 import java.io.File;
@@ -60,6 +60,7 @@ import com.github.gradusnikov.eclipse.assistai.chat.ChatMessage;
 import com.github.gradusnikov.eclipse.assistai.chat.Conversation;
 import com.github.gradusnikov.eclipse.assistai.jobs.AssistAIJobConstants;
 import com.github.gradusnikov.eclipse.assistai.jobs.SendConversationJob;
+import com.github.gradusnikov.eclipse.assistai.mcp.services.ApplyPatchWizardHelper;
 import com.github.gradusnikov.eclipse.assistai.mcp.services.CodeEditingService;
 import com.github.gradusnikov.eclipse.assistai.models.ModelApiDescriptorRepository;
 import com.github.gradusnikov.eclipse.assistai.network.subscribers.AppendMessageToViewSubscriber;

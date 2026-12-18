@@ -22,13 +22,13 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 import com.github.gradusnikov.eclipse.assistai.mcp.McpServerFactory;
+import com.github.gradusnikov.eclipse.assistai.mcp.ToolResponseFormat;
 import com.github.gradusnikov.eclipse.assistai.mcp.elicitation.ConfirmTestTools;
 import com.github.gradusnikov.eclipse.assistai.mcp.elicitation.ConfirmationForm;
 import com.github.gradusnikov.eclipse.assistai.mcp.elicitation.ConfirmationGate;
 import com.github.gradusnikov.eclipse.assistai.mcp.elicitation.ConfirmationPolicy;
 import com.github.gradusnikov.eclipse.assistai.mcp.http.DualProtocolServlet;
 import com.github.gradusnikov.eclipse.assistai.mcp.operations.OperationRegistry;
-import com.github.gradusnikov.eclipse.assistai.models.ToolResponseFormat;
 
 import io.modelcontextprotocol.json.jackson2.JacksonMcpJsonMapperSupplier;
 import io.modelcontextprotocol.modern.McpException;

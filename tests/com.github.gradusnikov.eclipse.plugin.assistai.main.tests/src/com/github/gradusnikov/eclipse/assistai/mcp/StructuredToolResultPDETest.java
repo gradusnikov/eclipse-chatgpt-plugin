@@ -13,7 +13,6 @@ import org.junit.jupiter.api.Test;
 
 import com.github.gradusnikov.eclipse.assistai.mcp.results.Diagnostic;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.DiagnosticCode;
-import com.github.gradusnikov.eclipse.assistai.models.ToolResponseFormat;
 import com.github.gradusnikov.eclipse.assistai.resources.EditResult;
 import com.github.gradusnikov.eclipse.assistai.resources.ResourceVersion;
 

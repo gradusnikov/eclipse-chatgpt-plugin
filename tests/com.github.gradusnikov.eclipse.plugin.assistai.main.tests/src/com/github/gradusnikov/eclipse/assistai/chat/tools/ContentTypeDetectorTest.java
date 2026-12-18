@@ -1,4 +1,4 @@
-package com.github.gradusnikov.eclipse.assistai.tools;
+package com.github.gradusnikov.eclipse.assistai.chat.tools;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -11,6 +11,8 @@ import java.nio.file.Files;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+
+import com.github.gradusnikov.eclipse.assistai.chat.tools.ContentTypeDetector;
 
 /**
  * Plain JUnit tests for {@link ContentTypeDetector}, which relies only on the

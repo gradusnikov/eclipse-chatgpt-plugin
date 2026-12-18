@@ -1,5 +1,5 @@
 
-package com.github.gradusnikov.eclipse.assistai.mcp.local;
+package com.github.gradusnikov.eclipse.assistai.chat.mcp;
 
 import java.time.Duration;
 import java.util.Objects;

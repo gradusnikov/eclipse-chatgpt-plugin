@@ -32,7 +32,6 @@ import com.github.gradusnikov.eclipse.assistai.mcp.results.OperationStatusRespon
 import com.github.gradusnikov.eclipse.assistai.mcp.skills.SkillRepository;
 import com.github.gradusnikov.eclipse.assistai.models.ModelApiDescriptor;
 import com.github.gradusnikov.eclipse.assistai.models.ModelApiDescriptorRepository;
-import com.github.gradusnikov.eclipse.assistai.models.ToolResponseFormat;
 
 import io.modelcontextprotocol.json.McpJsonMapper;
 import io.modelcontextprotocol.json.jackson2.JacksonMcpJsonMapperSupplier;

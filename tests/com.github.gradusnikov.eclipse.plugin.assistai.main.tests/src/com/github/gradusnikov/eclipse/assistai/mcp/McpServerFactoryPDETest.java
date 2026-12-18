@@ -22,7 +22,6 @@ import com.github.gradusnikov.eclipse.assistai.mcp.servers.EclipseRunnerMcpServe
 import com.github.gradusnikov.eclipse.plugin.assistai.mcp.operations.LongExecutionToolPDETest;
 import com.github.gradusnikov.eclipse.assistai.mcp.servers.EclipseIntegrationsMcpServer;
 import com.github.gradusnikov.eclipse.assistai.mcp.servers.PDEMcpServer;
-import com.github.gradusnikov.eclipse.assistai.models.ToolResponseFormat;
 
 import io.modelcontextprotocol.spec.McpSchema;
 

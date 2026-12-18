@@ -37,7 +37,6 @@ import com.github.gradusnikov.eclipse.assistai.mcp.modern.ModernMcpServerFactory
 import com.github.gradusnikov.eclipse.assistai.mcp.modern.TaskStore;
 import com.github.gradusnikov.eclipse.assistai.mcp.modern.TasksFeature;
 import com.github.gradusnikov.eclipse.assistai.mcp.operations.OperationRegistry;
-import com.github.gradusnikov.eclipse.assistai.models.ToolResponseFormat;
 
 import io.modelcontextprotocol.json.McpJsonMapper;
 import io.modelcontextprotocol.json.TypeRef;

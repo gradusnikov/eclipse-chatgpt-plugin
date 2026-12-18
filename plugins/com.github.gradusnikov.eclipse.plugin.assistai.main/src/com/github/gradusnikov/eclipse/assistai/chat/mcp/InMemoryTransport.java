@@ -1,4 +1,4 @@
-package com.github.gradusnikov.eclipse.assistai.mcp.local;
+package com.github.gradusnikov.eclipse.assistai.chat.mcp;
 
 import java.util.List;
 import java.util.concurrent.BlockingQueue;

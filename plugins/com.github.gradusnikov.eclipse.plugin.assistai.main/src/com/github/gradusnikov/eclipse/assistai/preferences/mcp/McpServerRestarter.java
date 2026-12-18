@@ -9,8 +9,8 @@ import org.eclipse.core.runtime.Status;
 import org.eclipse.core.runtime.jobs.Job;
 import org.eclipse.e4.core.di.annotations.Creatable;
 
+import com.github.gradusnikov.eclipse.assistai.chat.mcp.InMemoryMcpClientRetistry;
 import com.github.gradusnikov.eclipse.assistai.mcp.http.HttpMcpServerRegistry;
-import com.github.gradusnikov.eclipse.assistai.mcp.local.InMemoryMcpClientRetistry;
 
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;

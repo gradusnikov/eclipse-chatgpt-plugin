@@ -1,5 +1,5 @@
 
-package com.github.gradusnikov.eclipse.assistai.mcp.local;
+package com.github.gradusnikov.eclipse.assistai.chat.mcp;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -21,9 +21,9 @@ import org.eclipse.core.runtime.ILog;
 import org.eclipse.e4.core.di.annotations.Creatable;
 import org.eclipse.e4.ui.workbench.lifecycle.PostWorkbenchClose;
 
+import com.github.gradusnikov.eclipse.assistai.chat.mcp.InMemoryClientServerFactory.InMemorySyncClientServer;
 import com.github.gradusnikov.eclipse.assistai.mcp.McpServerDescriptor;
 import com.github.gradusnikov.eclipse.assistai.mcp.McpServerRepository;
-import com.github.gradusnikov.eclipse.assistai.mcp.local.InMemoryClientServerFactory.InMemorySyncClientServer;
 import com.github.gradusnikov.eclipse.assistai.tools.EclipseVariableUtilities;
 import com.google.common.base.Predicate;
 import com.google.common.base.Predicates;

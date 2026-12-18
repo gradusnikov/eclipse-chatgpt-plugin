@@ -3432,7 +3432,7 @@ public class CodeEditingService
                 // user's decision, which is what PREVIEW says.
                 String fullPatch = buildFullUnifiedDiff( filePath, patch );
                 sync.asyncExec( () -> {
-                    var patchHelper = new com.github.gradusnikov.eclipse.assistai.view.ApplyPatchWizardHelper();
+                    var patchHelper = new com.github.gradusnikov.eclipse.assistai.mcp.services.ApplyPatchWizardHelper();
                     patchHelper.showApplyPatchWizardDialog( fullPatch, filePath, projectName );
                 } );
                 return new EditResult( EditStatus.PREVIEW,

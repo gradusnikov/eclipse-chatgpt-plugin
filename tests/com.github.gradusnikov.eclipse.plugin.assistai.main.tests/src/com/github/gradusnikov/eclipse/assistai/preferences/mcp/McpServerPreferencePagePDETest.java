@@ -25,11 +25,11 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import com.github.gradusnikov.eclipse.assistai.chat.mcp.InMemoryMcpClientRetistry;
 import com.github.gradusnikov.eclipse.assistai.mcp.McpServerBuiltins;
 import com.github.gradusnikov.eclipse.assistai.mcp.McpServerDescriptor;
 import com.github.gradusnikov.eclipse.assistai.mcp.McpServerDescriptor.EnvironmentVariable;
 import com.github.gradusnikov.eclipse.assistai.mcp.McpServerRepository;
-import com.github.gradusnikov.eclipse.assistai.mcp.local.InMemoryMcpClientRetistry;
 
 import io.modelcontextprotocol.client.McpSyncClient;
 

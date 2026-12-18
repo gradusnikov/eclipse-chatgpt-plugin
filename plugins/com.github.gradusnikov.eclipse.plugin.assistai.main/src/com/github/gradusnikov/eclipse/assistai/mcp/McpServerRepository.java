@@ -13,7 +13,6 @@ import org.eclipse.jface.preference.IPreferenceStore;
 import com.github.gradusnikov.eclipse.assistai.Activator;
 import com.github.gradusnikov.eclipse.assistai.mcp.annotations.Tool;
 import com.github.gradusnikov.eclipse.assistai.preferences.PreferenceConstants;
-import com.github.gradusnikov.eclipse.assistai.preferences.mcp.McpServerDescriptorUtilities;
 
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;

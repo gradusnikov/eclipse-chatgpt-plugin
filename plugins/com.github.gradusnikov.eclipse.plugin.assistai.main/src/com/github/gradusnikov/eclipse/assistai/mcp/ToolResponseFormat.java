@@ -1,4 +1,4 @@
-package com.github.gradusnikov.eclipse.assistai.models;
+package com.github.gradusnikov.eclipse.assistai.mcp;
 
 /**
  * Selects which representation of an MCP tool result is sent back to the model:

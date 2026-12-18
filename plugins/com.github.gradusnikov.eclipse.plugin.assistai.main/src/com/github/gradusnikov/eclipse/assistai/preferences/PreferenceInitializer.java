@@ -7,13 +7,13 @@ import org.eclipse.jface.preference.IPreferenceStore;
 import java.util.UUID;
 
 import com.github.gradusnikov.eclipse.assistai.Activator;
+import com.github.gradusnikov.eclipse.assistai.mcp.McpServerDescriptorUtilities;
 import com.github.gradusnikov.eclipse.assistai.mcp.McpServerRepository;
+import com.github.gradusnikov.eclipse.assistai.mcp.ToolResponseFormat;
 import com.github.gradusnikov.eclipse.assistai.mcp.elicitation.ConfirmationGate;
 import com.github.gradusnikov.eclipse.assistai.mcp.elicitation.ConfirmationPolicy;
 import com.github.gradusnikov.eclipse.assistai.models.ModelApiDescriptor;
 import com.github.gradusnikov.eclipse.assistai.models.ModelApiDescriptorRepository;
-import com.github.gradusnikov.eclipse.assistai.models.ToolResponseFormat;
-import com.github.gradusnikov.eclipse.assistai.preferences.mcp.McpServerDescriptorUtilities;
 import com.github.gradusnikov.eclipse.assistai.prompt.PromptLoader;
 import com.github.gradusnikov.eclipse.assistai.prompt.Prompts;
 
