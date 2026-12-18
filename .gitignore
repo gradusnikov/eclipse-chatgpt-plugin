@@ -8,3 +8,5 @@ bin/
 # Tycho 5 writes one of these beside every module's pom during a build
 .tycho-consumer-pom.xml
 /.opencode/
+# m2e rewrites this one on every project update; Maven > Update Project recreates it
+/tests/com.github.gradusnikov.eclipse.plugin.assistai.main.tests/.classpath
