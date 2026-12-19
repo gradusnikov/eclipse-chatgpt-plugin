@@ -14,6 +14,7 @@ import org.eclipse.debug.core.ILaunchConfiguration;
 import org.eclipse.jdt.debug.core.IJavaDebugTarget;
 import org.eclipse.jdt.debug.core.IJavaHotCodeReplaceListener;
 
+import com.github.gradusnikov.eclipse.assistai.Activator;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.HotCodeReplaceResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.WorkspaceBuildResponse.HotCodeReplaceOutcome;
 
@@ -25,12 +26,18 @@ import com.github.gradusnikov.eclipse.assistai.mcp.results.WorkspaceBuildRespons
  * and JDT asks that one only about targets without a listener of their own. Giving every
  * target one for the length of the build therefore keeps the dialog away and brings the
  * outcome here.
+ * <p>
+ * The replace runs after the build has returned, also when the build failed or was
+ * cancelled: JDT replaces whatever was compiled by then. So {@link #close()} does not stop
+ * listening at once, but behind the replace in the queue both run in.
  */
 final class HotCodeReplaceWatch implements AutoCloseable
 {
     private static final long TIMEOUT_SECONDS = 30;
 
     private final List<Session> sessions;
+    /** Whether {@link #await} handed the outcomes to a caller that reports them. */
+    private volatile boolean    reported;
 
     private HotCodeReplaceWatch( List<Session> sessions )
     {
@@ -78,6 +85,7 @@ final class HotCodeReplaceWatch implements AutoCloseable
         {
             Thread.currentThread().interrupt();
         }
+        reported = finished;
         List<HotCodeReplaceOutcome> outcomes = new ArrayList<>();
         for ( Session session : sessions )
         {
@@ -90,10 +98,32 @@ final class HotCodeReplaceWatch implements AutoCloseable
         return List.copyOf( outcomes );
     }
 
+    /**
+     * Stops listening once a replace that is already queued is over. Returns immediately, so
+     * it may be called on the UI thread. A refusal nobody was told about goes to the error log,
+     * as the dialog that would have shown it was kept away.
+     */
     @Override
     public void close()
     {
-        sessions.forEach( session -> session.target.removeHotCodeReplaceListener( session ) );
+        if ( !sessions.isEmpty() )
+        {
+            DebugPlugin.getDefault().asyncExec( this::stopListening );
+        }
+    }
+
+    private void stopListening()
+    {
+        for ( Session session : sessions )
+        {
+            session.target.removeHotCodeReplaceListener( session );
+            HotCodeReplaceOutcome outcome = reported ? null : session.outcome( true );
+            if ( outcome != null && outcome.status() != HotCodeReplaceResponse.Status.SUCCEEDED )
+            {
+                Activator.getDefault().getLog().warn( "Hot code replace in '" + outcome.launchName() + "': "
+                        + outcome.status() + ". " + outcome.message() );
+            }
+        }
     }
 
     private static final class Session implements IJavaHotCodeReplaceListener

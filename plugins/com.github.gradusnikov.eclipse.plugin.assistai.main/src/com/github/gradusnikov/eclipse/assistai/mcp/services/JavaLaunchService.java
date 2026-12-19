@@ -1875,7 +1875,8 @@ public class JavaLaunchService
         // listener is guaranteed to be notified, where a model-wide one is skipped for
         // any target that has its own.
         javaTarget.addHotCodeReplaceListener( listener );
-        try
+        // For the other debug sessions, and for a replace that outlasts this call.
+        try ( HotCodeReplaceWatch others = HotCodeReplaceWatch.start() )
         {
             String builtProject = buildForHotCodeReplace( requestedProject );
             boolean reported = latch.await( HOT_CODE_REPLACE_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS );

@@ -158,8 +158,6 @@ public class WorkspaceBuildService
             {
                 Job.getJobManager().endRule( rule );
             }
-            // Outside the rule: the replace runs in a job of its own and may need the workspace.
-            replaced = hotCodeReplace.await( monitor );
         }
         catch ( OperationCanceledException e )
         {
@@ -178,6 +176,12 @@ public class WorkspaceBuildService
         }
         finally
         {
+            // Outside the rule: the replace runs in a job of its own and may need the workspace.
+            // A failed build has compiled some classes too, and JDT replaces those.
+            if ( status != Status.CANCELLED )
+            {
+                replaced = hotCodeReplace.await( monitor );
+            }
             hotCodeReplace.close();
             monitor.done();
         }
