@@ -49,7 +49,7 @@ a `status` a caller can branch on, and `diagnostics` carrying a coded
 | [eclipse-coder](#eclipse-coder) | 24 |
 | [eclipse-context](#eclipse-context) | 7 |
 | [eclipse-git](#eclipse-git) | 30 |
-| [eclipse-ide](#eclipse-ide) | 47 |
+| [eclipse-ide](#eclipse-ide) | 49 |
 | [eclipse-pde](#eclipse-pde) | 6 |
 | [eclipse-runner](#eclipse-runner) | 19 |
 | [eclipse-tcpip-monitor](#eclipse-tcpip-monitor) | 14 |
@@ -1201,6 +1201,18 @@ Get source for a workspace or referenced-library class. Prefers original/attache
 
 **Returns** [`ResourceReadResult`](#resourcereadresult)
 
+### `getTestRunResults`
+
+Returns the results of a JUnit run that was already started, in the shape runJUnitTests returns them: a run from listTestRuns, or a JUnit XML results file, such as Maven Surefire writes for a run outside Eclipse. Without runId and file, the newest run in the JUnit view. Failures from a file are located in the workspace project that has the test class. durationMillis is the tests' own time. FAILED_TO_START with a diagnostic means there is no such run or file, or the file cannot be read.
+
+| Parameter | Type | | Description |
+|---|---|---|---|
+| `runId` | string |  | The run to read, as listTestRuns gives it |
+| `file` | string |  | Absolute path of a JUnit XML file to read instead of a run |
+| `showInJUnitView` | boolean |  | With file, also show it in Eclipse's JUnit view for the user, where it can push out the oldest run. Default: false |
+
+**Returns** [`TestRunResponse`](#testrunresponse)
+
 ### `getTypeHierarchy` *(long)*
 
 Retrieves the type hierarchy of a Java class or interface as three separate lists: superclasses (nearest first), implemented interfaces and subtypes. A type whose source is in the workspace also reports the projectName and project-relative filePath the reading and editing tools take; one from a JAR or the JRE reports neither. status is TYPE_NOT_FOUND when no open Java project knows the name. javadoc=SUMMARY adds each type's first Javadoc sentence and FULL its whole comment; the default NONE keeps the answer structural.
@@ -1234,6 +1246,12 @@ Lists the Maven projects m2e knows about in the workspace. Each entry reports bo
 Lists the workspace projects. Each entry reports the projectName every other tool takes, whether the project is open (a closed one cannot be read, searched or built until openProject runs), its nature ids (org.eclipse.jdt.core.javanature for Java, org.eclipse.m2e.core.maven2Nature for Maven) and its filesystem location.
 
 **Returns** [`ProjectListResponse`](#projectlistresponse)
+
+### `listTestRuns`
+
+Lists the JUnit runs in the history of Eclipse's JUnit view, newest first, whoever started them: the user, this tool or another client. Each has a runId for getTestRunResults, its name, project, status, start time and counts. The view keeps only the newest runs (10 by default) and starts empty when Eclipse starts. TestNG runs are not among them.
+
+**Returns** [`TestRunListResponse`](#testrunlistresponse)
 
 ### `openProject`
 
@@ -2610,6 +2628,21 @@ Reads the content of the given web page and returns it as markdown, together wit
 | `java` | [`ProjectPropertiesResponseJavaProperties`](#projectpropertiesresponsejavaproperties) |
 | `diagnostics` | [`Diagnostic`](#diagnostic)[] |
 
+### `TestRunResponse`
+
+| Field | Type |
+|---|---|
+| `status` | [`TestRunResponseRunStatus`](#testrunresponserunstatus) |
+| `projectName` | `String` |
+| `requestedClasses` | `String`[] |
+| `summary` | [`TestRunResponseTestSummary`](#testrunresponsetestsummary) |
+| `failedTests` | [`TestRunResponseTestCaseResult`](#testrunresponsetestcaseresult)[] |
+| `skippedTests` | [`TestRunResponseSkippedTestResult`](#testrunresponseskippedtestresult)[] |
+| `coverage` | [`TestRunResponseCoverageResult`](#testrunresponsecoverageresult) |
+| `diagnostics` | [`Diagnostic`](#diagnostic)[] |
+| `summaryText` | `String` |
+| `durationMillis` | `long` |
+
 ### `TypeHierarchyResponse`
 
 | Field | Type |
@@ -2648,6 +2681,14 @@ Reads the content of the given web page and returns it as markdown, together wit
 | `projects` | [`ProjectListResponseWorkspaceProject`](#projectlistresponseworkspaceproject)[] |
 | `summaryText` | `String` |
 
+### `TestRunListResponse`
+
+| Field | Type |
+|---|---|
+| `totalRuns` | `int` |
+| `runs` | [`TestRunListResponseTestRun`](#testrunlistresponsetestrun)[] |
+| `summaryText` | `String` |
+
 ### `OpenProjectResponse`
 
 | Field | Type |
@@ -2666,21 +2707,6 @@ Reads the content of the given web page and returns it as markdown, together wit
 | `data` | `String` |
 | `mimeType` | `String` |
 | `meta` | Map&lt;`String`, `Object`&gt; |
-
-### `TestRunResponse`
-
-| Field | Type |
-|---|---|
-| `status` | [`TestRunResponseRunStatus`](#testrunresponserunstatus) |
-| `projectName` | `String` |
-| `requestedClasses` | `String`[] |
-| `summary` | [`TestRunResponseTestSummary`](#testrunresponsetestsummary) |
-| `failedTests` | [`TestRunResponseTestCaseResult`](#testrunresponsetestcaseresult)[] |
-| `skippedTests` | [`TestRunResponseSkippedTestResult`](#testrunresponseskippedtestresult)[] |
-| `coverage` | [`TestRunResponseCoverageResult`](#testrunresponsecoverageresult) |
-| `diagnostics` | [`Diagnostic`](#diagnostic)[] |
-| `summaryText` | `String` |
-| `durationMillis` | `long` |
 
 ### `MavenBuildResponse`
 
@@ -3517,59 +3543,6 @@ Reads the content of the given web page and returns it as markdown, together wit
 | `referencedProjects` | `String`[] |
 | `referencedLibraries` | `String`[] |
 
-### `TypeHierarchyResponseStatus`
-
-`OK` \| `TYPE_NOT_FOUND`
-
-### `TypeHierarchyResponseHierarchyType`
-
-| Field | Type |
-|---|---|
-| `fullyQualifiedName` | `String` |
-| `projectName` | `String` |
-| `filePath` | `String` |
-| `javadoc` | `String` |
-
-### `WorkspaceOverviewResponseProjectOverview`
-
-| Field | Type |
-|---|---|
-| `projectName` | `String` |
-| `packageCount` | `int` |
-| `typeCount` | `int` |
-| `packages` | [`WorkspaceOverviewResponsePackageOverview`](#workspaceoverviewresponsepackageoverview)[] |
-
-### `MavenProjectListResponseMavenProject`
-
-| Field | Type |
-|---|---|
-| `projectName` | `String` |
-| `groupId` | `String` |
-| `artifactId` | `String` |
-| `version` | `String` |
-| `packaging` | `String` |
-
-### `ProjectListResponseWorkspaceProject`
-
-| Field | Type |
-|---|---|
-| `projectName` | `String` |
-| `open` | `boolean` |
-| `natures` | `String`[] |
-| `location` | `String` |
-
-### `OpenProjectResponseStatus`
-
-`IMPORTED` \| `OPENED` \| `ALREADY_OPEN` \| `FAILED`
-
-### `McpSchemaAnnotations`
-
-| Field | Type |
-|---|---|
-| `audience` | [`McpSchemaRole`](#mcpschemarole)[] |
-| `priority` | `Double` |
-| `lastModified` | `String` |
-
 ### `TestRunResponseRunStatus`
 
 `RUNNING` \| `COMPLETED` \| `COMPLETED_WITH_FAILURES` \| `FAILED_TO_START` \| `TIMED_OUT` \| `CANCELLED`
@@ -3614,6 +3587,72 @@ Reads the content of the given web page and returns it as markdown, together wit
 | `available` | `boolean` |
 | `execFilePath` | `String` |
 | `report` | `String` |
+
+### `TypeHierarchyResponseStatus`
+
+`OK` \| `TYPE_NOT_FOUND`
+
+### `TypeHierarchyResponseHierarchyType`
+
+| Field | Type |
+|---|---|
+| `fullyQualifiedName` | `String` |
+| `projectName` | `String` |
+| `filePath` | `String` |
+| `javadoc` | `String` |
+
+### `WorkspaceOverviewResponseProjectOverview`
+
+| Field | Type |
+|---|---|
+| `projectName` | `String` |
+| `packageCount` | `int` |
+| `typeCount` | `int` |
+| `packages` | [`WorkspaceOverviewResponsePackageOverview`](#workspaceoverviewresponsepackageoverview)[] |
+
+### `MavenProjectListResponseMavenProject`
+
+| Field | Type |
+|---|---|
+| `projectName` | `String` |
+| `groupId` | `String` |
+| `artifactId` | `String` |
+| `version` | `String` |
+| `packaging` | `String` |
+
+### `ProjectListResponseWorkspaceProject`
+
+| Field | Type |
+|---|---|
+| `projectName` | `String` |
+| `open` | `boolean` |
+| `natures` | `String`[] |
+| `location` | `String` |
+
+### `TestRunListResponseTestRun`
+
+| Field | Type |
+|---|---|
+| `runId` | `String` |
+| `name` | `String` |
+| `projectName` | `String` |
+| `status` | [`TestRunResponseRunStatus`](#testrunresponserunstatus) |
+| `imported` | `boolean` |
+| `startedAt` | `String` |
+| `summary` | [`TestRunResponseTestSummary`](#testrunresponsetestsummary) |
+| `plannedTests` | `int` |
+
+### `OpenProjectResponseStatus`
+
+`IMPORTED` \| `OPENED` \| `ALREADY_OPEN` \| `FAILED`
+
+### `McpSchemaAnnotations`
+
+| Field | Type |
+|---|---|
+| `audience` | [`McpSchemaRole`](#mcpschemarole)[] |
+| `priority` | `Double` |
+| `lastModified` | `String` |
 
 ### `MavenBuildResponseBuildStatus`
 
@@ -3894,18 +3933,6 @@ Reads the content of the given web page and returns it as markdown, together wit
 
 `PROJECT` \| `FOLDER` \| `FILE`
 
-### `WorkspaceOverviewResponsePackageOverview`
-
-| Field | Type |
-|---|---|
-| `packageName` | `String` |
-| `typeCount` | `int` |
-| `typeNames` | `String`[] |
-
-### `McpSchemaRole`
-
-`USER` \| `ASSISTANT`
-
 ### `TestRunResponseTestStatus`
 
 `PASSED` \| `FAILED` \| `ERROR` \| `SKIPPED` \| `UNKNOWN`
@@ -3917,6 +3944,18 @@ Reads the content of the given web page and returns it as markdown, together wit
 | `projectName` | `String` |
 | `filePath` | `String` |
 | `line` | `Integer` |
+
+### `WorkspaceOverviewResponsePackageOverview`
+
+| Field | Type |
+|---|---|
+| `packageName` | `String` |
+| `typeCount` | `int` |
+| `typeNames` | `String`[] |
+
+### `McpSchemaRole`
+
+`USER` \| `ASSISTANT`
 
 ### `StackTraceResponseVariable`
 

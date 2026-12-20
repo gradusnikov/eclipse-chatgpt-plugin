@@ -34,6 +34,7 @@ import com.github.gradusnikov.eclipse.assistai.mcp.results.SearchReplaceResponse
 import com.github.gradusnikov.eclipse.assistai.mcp.results.SearchResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.TestClassesResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.TestNGTestsResponse;
+import com.github.gradusnikov.eclipse.assistai.mcp.results.TestRunListResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.TestRunResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.TypeHierarchyResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.TypeResolutionResponse;
@@ -57,6 +58,7 @@ import com.github.gradusnikov.eclipse.assistai.mcp.services.ResourceService;
 import com.github.gradusnikov.eclipse.assistai.mcp.services.SearchService;
 import com.github.gradusnikov.eclipse.assistai.mcp.services.TestNGLaunchService;
 import com.github.gradusnikov.eclipse.assistai.mcp.services.TestNGRunService;
+import com.github.gradusnikov.eclipse.assistai.mcp.services.TestRunHistoryService;
 import com.github.gradusnikov.eclipse.assistai.mcp.services.UnitTestService;
 import com.github.gradusnikov.eclipse.assistai.mcp.services.WorkspaceBuildService;
 import com.github.gradusnikov.eclipse.assistai.resources.ResourceReadResult;
@@ -95,6 +97,9 @@ public class EclipseIntegrationsMcpServer
 
     @Inject
     private UnitTestService     unitTestService;
+
+    @Inject
+    private TestRunHistoryService testRunHistoryService;
 
     @Inject
     private TestNGRunService    testNGRunService;
@@ -550,6 +555,34 @@ public class EclipseIntegrationsMcpServer
         {
             return unitTestService.runAllTests( projectName, timeoutSeconds, coverage, launcherName, junitVersion );
         }
+    }
+
+    @Tool( name = "listTestRuns", type = "object", outputType = TestRunListResponse.class,
+           description = "Lists the JUnit runs in the history of Eclipse's JUnit view, newest first, whoever started them: the user, this tool or another client. "
+               + "Each has a runId for getTestRunResults, its name, project, status, start time and counts. "
+               + "The view keeps only the newest runs (10 by default) and starts empty when Eclipse starts. TestNG runs are not among them." )
+    public TestRunListResponse listTestRuns()
+    {
+        return testRunHistoryService.listTestRuns();
+    }
+
+    @Tool( name = "getTestRunResults", type = "object", outputType = TestRunResponse.class,
+           description = "Returns the results of a JUnit run that was already started, in the shape runJUnitTests returns them: a run from listTestRuns, "
+               + "or a JUnit XML results file, such as Maven Surefire writes for a run outside Eclipse. Without runId and file, the newest run in the JUnit view. "
+               + "Failures from a file are located in the workspace project that has the test class. "
+               + "durationMillis is the tests' own time. FAILED_TO_START with a diagnostic means there is no such run or file, or the file cannot be read." )
+    public TestRunResponse getTestRunResults(
+            @ToolParam( name = "runId", description = "The run to read, as listTestRuns gives it", required = false )
+            String runId,
+            @ToolParam( name = "file", description = "Absolute path of a JUnit XML file to read instead of a run", required = false )
+            String file,
+            @ToolParam( name = "showInJUnitView", type = "boolean",
+                        description = "With file, also show it in Eclipse's JUnit view for the user, where it can push out the oldest run. Default: false",
+                        required = false )
+            String showInJUnitView )
+    {
+        return testRunHistoryService.getResults( runId, file,
+                Optional.ofNullable( showInJUnitView ).map( Boolean::parseBoolean ).orElse( false ) );
     }
 
     @Tool( name = "runTestNGTests",

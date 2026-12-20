@@ -249,6 +249,8 @@ Direct file-editing tools complete a workspace synchronization barrier before re
 | runPackageTests | Run tests in a specific package |
 | runClassTests | Run tests for a specific class |
 | runTestMethod | Run a specific test method |
+| listTestRuns | JUnit runs in the JUnit view's history, whoever started them |
+| getTestRunResults | Results of one of those runs, or of a JUnit XML file written outside Eclipse |
 | findTestClasses | Classify plain JUnit and `*PDETest` harness tests; warns about likely PDE-dependent tests that violate the naming convention |
 | buildWorkspace | Refresh saved resources and run Eclipse Build All (incremental or full), with observable completion, cancellation and post-build problem counts |
 | runMavenBuild | Run a Maven build the way Run As > Maven build does, with the full Maven log in the console; reports exit code, `[ERROR]` lines and the log tail |
