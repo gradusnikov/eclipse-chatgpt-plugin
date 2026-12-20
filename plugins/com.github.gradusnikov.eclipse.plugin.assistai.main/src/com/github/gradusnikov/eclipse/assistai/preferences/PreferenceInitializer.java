@@ -65,6 +65,8 @@ public class PreferenceInitializer extends AbstractPreferenceInitializer
         store.setDefault(PreferenceConstants.ASSISTAI_MCP_HTTP_ENABLED, false);
         store.setDefault(PreferenceConstants.ASSISTAI_MCP_CONFIRMATION_POLICY, ConfirmationPolicy.defaultPolicy().name());
         store.setDefault(PreferenceConstants.ASSISTAI_MCP_CONFIRMATION_TIMEOUT_SECONDS, ConfirmationGate.DEFAULT_TIMEOUT_SECONDS);
+        // Off by default: long operations keep running on the MCP tool threads.
+        store.setDefault(PreferenceConstants.ASSISTAI_MCP_PROGRESS_VIEW_JOBS, false);
         // Generate auth token once and persist it — using setDefault(randomUUID) would
         // produce a new token on every Eclipse restart since defaults are not persisted.
         initializeAuthToken( store );

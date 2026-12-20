@@ -84,7 +84,20 @@ public class Operation
 
     private volatile boolean cancelRequested;
 
+    /** Who cancelled, as a phrase ("by cancelOperation"), or null when not known. */
+    private volatile String cancelOrigin;
+
     private volatile Thread workerThread;
+
+    /**
+     * Guards interrupting {@link #workerThread} against its detach: once the tool body
+     * has detached and cleared its interrupt flag, a late cancel must not interrupt the
+     * pooled thread, which by then may be running something else.
+     */
+    private final Object workerLock = new Object();
+
+    /** Monitor of the Eclipse job running this operation, while it runs. */
+    private volatile IProgressMonitor jobMonitor;
 
     Operation( String id, String toolName, String label )
     {
@@ -312,6 +325,17 @@ public class Operation
         return cancelRequested;
     }
 
+    /**
+     * What a caller is told about a cancelled operation, e.g.
+     * {@code "runJUnitPluginTests was cancelled (op-3) from the Eclipse Progress view."}
+     * It names the tool and the operation, which an exception's class name does not.
+     */
+    public String cancelledMessage()
+    {
+        String origin = cancelOrigin;
+        return toolName + " was cancelled (" + id + ")" + ( origin == null ? "" : " " + origin ) + ".";
+    }
+
     public CompletableFuture<Object> getFuture()
     {
         return future;
@@ -334,6 +358,25 @@ public class Operation
      */
     public void cancel()
     {
+        cancel( null );
+    }
+
+    /**
+     * Like {@link #cancel()}, recording who cancelled for {@link #cancelledMessage()}.
+     * Only the first cancellation's origin is kept.
+     *
+     * @param origin a phrase completing "was cancelled", such as
+     *               {@code "by cancelOperation"}, or null
+     */
+    public void cancel( String origin )
+    {
+        synchronized ( workerLock )
+        {
+            if ( !cancelRequested )
+            {
+                cancelOrigin = origin;
+            }
+        }
         cancelRequested = true;
         cancelHooks.forEach( this::runQuietly );
 
@@ -341,10 +384,13 @@ public class Operation
         // contract says interrupts are not used - so a tool blocked in await() or sleep()
         // would carry on as a zombie. Interrupting the worker ourselves is what actually
         // stops it.
-        Thread worker = workerThread;
-        if ( worker != null )
+        synchronized ( workerLock )
         {
-            worker.interrupt();
+            Thread worker = workerThread;
+            if ( worker != null )
+            {
+                worker.interrupt();
+            }
         }
 
         CompletableFuture<Object> current = future;
@@ -359,11 +405,25 @@ public class Operation
      */
     public void attachWorkerThread( Thread thread )
     {
-        this.workerThread = thread;
-        if ( cancelRequested && thread != null )
+        synchronized ( workerLock )
         {
-            thread.interrupt();
+            this.workerThread = thread;
+            if ( cancelRequested && thread != null )
+            {
+                thread.interrupt();
+            }
         }
+    }
+
+    /**
+     * Binds the progress monitor of the Eclipse job running this operation, or unbinds
+     * it with {@code null}. While bound, what is reported through {@link #monitor()}
+     * also reaches the job, so it shows in the Progress view, and cancelling the job
+     * there is seen by {@link IProgressMonitor#isCanceled()}.
+     */
+    public void attachJobMonitor( IProgressMonitor monitor )
+    {
+        this.jobMonitor = monitor;
     }
 
     private void complete( Object value, Throwable error )
@@ -420,7 +480,8 @@ public class Operation
         @Override
         public boolean isCanceled()
         {
-            return cancelRequested || Thread.currentThread().isInterrupted();
+            IProgressMonitor job = jobMonitor;
+            return cancelRequested || Thread.currentThread().isInterrupted() || ( job != null && job.isCanceled() );
         }
 
         @Override
@@ -436,18 +497,63 @@ public class Operation
         public void beginTask( String name, int totalWork )
         {
             setProgressIfPresent( name );
+            IProgressMonitor job = jobMonitor;
+            if ( job != null )
+            {
+                job.beginTask( name, totalWork );
+            }
         }
 
         @Override
         public void setTaskName( String name )
         {
             setProgressIfPresent( name );
+            IProgressMonitor job = jobMonitor;
+            if ( job != null )
+            {
+                job.setTaskName( name );
+            }
         }
 
         @Override
         public void subTask( String name )
         {
             setProgressIfPresent( name );
+            IProgressMonitor job = jobMonitor;
+            if ( job != null )
+            {
+                job.subTask( name );
+            }
+        }
+
+        @Override
+        public void worked( int work )
+        {
+            IProgressMonitor job = jobMonitor;
+            if ( job != null )
+            {
+                job.worked( work );
+            }
+        }
+
+        @Override
+        public void internalWorked( double work )
+        {
+            IProgressMonitor job = jobMonitor;
+            if ( job != null )
+            {
+                job.internalWorked( work );
+            }
+        }
+
+        @Override
+        public void done()
+        {
+            IProgressMonitor job = jobMonitor;
+            if ( job != null )
+            {
+                job.done();
+            }
         }
     }
 }
