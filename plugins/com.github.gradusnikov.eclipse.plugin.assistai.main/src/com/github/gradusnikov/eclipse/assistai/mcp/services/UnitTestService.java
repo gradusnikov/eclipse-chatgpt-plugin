@@ -1614,7 +1614,7 @@ public class UnitTestService {
         return StackTraces.abridge( trace, workspaceSource );
     }
 
-    private static TestStatus toTestStatus( Result result )
+    static TestStatus toTestStatus( Result result )
     {
         if ( result == null )
         {
