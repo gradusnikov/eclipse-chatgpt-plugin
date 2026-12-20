@@ -7,6 +7,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.atomic.DoubleAdder;
 
 import javax.xml.parsers.ParserConfigurationException;
 import javax.xml.parsers.SAXParserFactory;
@@ -254,11 +255,17 @@ public class TestRunHistoryService
         IJavaProject launched = session.getLaunchedProject();
         Map<String, IJavaProject> projects = new HashMap<>();
         TestRunResult collected = new TestRunResult( session.getTestRunName() );
+        // Added up, as a results file gives the run itself no time.
+        DoubleAdder seconds = new DoubleAdder();
         visit( session, new Visitor()
         {
             @Override
             public void test( ITestCaseElement test )
             {
+                if ( !Double.isNaN( test.getElapsedTimeInSeconds() ) )
+                {
+                    seconds.add( test.getElapsedTimeInSeconds() );
+                }
                 Result result = test.getTestResult( true );
                 // Only a failure is worth a search.
                 IJavaProject project = result == Result.FAILURE || result == Result.ERROR ? project( test.getTestClassName() ) : launched;
@@ -281,10 +288,9 @@ public class TestRunHistoryService
                 return launched != null ? launched : projects.computeIfAbsent( className, TestRunHistoryService.this::findProject );
             }
         } );
-        double seconds = session.getElapsedTimeInSeconds();
         TestRunResponse response = collected.snapshot( status( session, collected.summary() ),
                 launched == null ? null : launched.getElementName(), List.of(), null, List.of(),
-                Double.isNaN( seconds ) ? 0 : Math.round( seconds * 1000 ) );
+                Math.round( seconds.sum() * 1000 ) );
         return new TestRunResponse( response.status(), response.projectName(), response.requestedClasses(), response.summary(),
                 response.failedTests(), response.skippedTests(), response.coverage(), response.diagnostics(),
                 "'" + session.getTestRunName() + "': " + response.summaryText(), response.durationMillis() );

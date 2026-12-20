@@ -270,6 +270,7 @@ public class TestRunHistoryServicePDETest
 
         assertEquals( RunStatus.COMPLETED_WITH_FAILURES, results.status(), results.toString() );
         assertEquals( new TestSummary( 4, 1, 1, 1, 1 ), results.summary() );
+        assertEquals( 750, results.durationMillis() );
         TestCaseResult failure = results.failedTests().get( 0 );
         assertEquals( PROJECT, failure.source().projectName(), "found by its class, as the file names no project" );
         assertEquals( 15, failure.source().line() );

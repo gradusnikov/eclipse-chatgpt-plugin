@@ -560,7 +560,7 @@ public class EclipseIntegrationsMcpServer
     @Tool( name = "listTestRuns", type = "object", outputType = TestRunListResponse.class,
            description = "Lists the JUnit runs in the history of Eclipse's JUnit view, newest first, whoever started them: the user, this tool or another client. "
                + "Each has a runId for getTestRunResults, its name, project, status, start time and counts. "
-               + "The view keeps only the newest runs (10 by default) and starts empty when Eclipse starts. TestNG runs are not among them." )
+               + "The view keeps only the newest runs (10 by default); whether they survive an Eclipse restart depends on the Eclipse version. TestNG runs are not among them." )
     public TestRunListResponse listTestRuns()
     {
         return testRunHistoryService.listTestRuns();

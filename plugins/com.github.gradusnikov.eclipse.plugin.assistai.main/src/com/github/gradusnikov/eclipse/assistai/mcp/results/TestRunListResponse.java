@@ -42,7 +42,7 @@ public record TestRunListResponse(
     public static TestRunListResponse of( List<TestRun> runs )
     {
         String summary = runs.isEmpty()
-                ? "The JUnit view has no test runs. Its history starts empty when Eclipse starts."
+                ? "The JUnit view has no test runs."
                 : runs.size() + ( runs.size() == 1 ? " test run" : " test runs" ) + " in the JUnit view, newest first.";
         return new TestRunListResponse( runs.size(), List.copyOf( runs ), summary );
     }
