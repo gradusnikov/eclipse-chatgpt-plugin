@@ -70,6 +70,8 @@ public class PreferenceInitializer extends AbstractPreferenceInitializer
         store.setDefault(PreferenceConstants.ASSISTAI_MCP_EDITOR_POLICY, editorDefaults.policy().name());
         store.setDefault(PreferenceConstants.ASSISTAI_MCP_EDITOR_KEEP_MAX, editorDefaults.keepMax());
         store.setDefault(PreferenceConstants.ASSISTAI_MCP_EDITOR_BRING_TO_FRONT, editorDefaults.bringToFront());
+        // Off by default: long operations keep running on the MCP tool threads.
+        store.setDefault(PreferenceConstants.ASSISTAI_MCP_PROGRESS_VIEW_JOBS, false);
         // Generate auth token once and persist it — using setDefault(randomUUID) would
         // produce a new token on every Eclipse restart since defaults are not persisted.
         initializeAuthToken( store );

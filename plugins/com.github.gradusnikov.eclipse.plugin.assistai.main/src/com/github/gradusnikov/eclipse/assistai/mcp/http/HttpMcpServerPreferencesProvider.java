@@ -102,6 +102,24 @@ public class HttpMcpServerPreferencesProvider
         preferenceStore.setValue( PreferenceConstants.ASSISTAI_MCP_EDITOR_BRING_TO_FRONT, settings.bringToFront() );
     }
 
+    /**
+     * @return whether long execution tools run as Eclipse jobs, shown in the Progress view
+     */
+    public boolean isProgressViewJobs()
+    {
+        IPreferenceStore preferenceStore = Activator.getDefault().getPreferenceStore();
+        return preferenceStore.getBoolean( PreferenceConstants.ASSISTAI_MCP_PROGRESS_VIEW_JOBS );
+    }
+
+    /**
+     * @param progressViewJobs whether long execution tools run as Eclipse jobs
+     */
+    public void setProgressViewJobs( boolean progressViewJobs )
+    {
+        IPreferenceStore preferenceStore = Activator.getDefault().getPreferenceStore();
+        preferenceStore.setValue( PreferenceConstants.ASSISTAI_MCP_PROGRESS_VIEW_JOBS, progressViewJobs );
+    }
+
     public void resetToDefaults()
     {
         IPreferenceStore preferenceStore = Activator.getDefault().getPreferenceStore();
@@ -110,6 +128,7 @@ public class HttpMcpServerPreferencesProvider
         preferenceStore.setToDefault( PreferenceConstants.ASSISTAI_MCP_EDITOR_POLICY );
         preferenceStore.setToDefault( PreferenceConstants.ASSISTAI_MCP_EDITOR_KEEP_MAX );
         preferenceStore.setToDefault( PreferenceConstants.ASSISTAI_MCP_EDITOR_BRING_TO_FRONT );
+        preferenceStore.setToDefault( PreferenceConstants.ASSISTAI_MCP_PROGRESS_VIEW_JOBS );
         
         preferenceStore.setToDefault(com.github.gradusnikov.eclipse.assistai.preferences.PreferenceConstants.ASSISTAI_MCP_HTTP_HOSTNAME);
         preferenceStore.setToDefault(com.github.gradusnikov.eclipse.assistai.preferences.PreferenceConstants.ASSISTAI_MCP_HTTP_PORT);

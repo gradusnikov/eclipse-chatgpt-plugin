@@ -55,6 +55,7 @@ public class McpHttpServerPreferencePage extends PreferencePage implements IWork
     private Combo editorPolicyCombo;
     private Spinner editorKeepMaxSpinner;
     private Button editorBringToFrontCheckbox;
+    private Button progressViewJobsCheckbox;
 
     @Override
     public void init(IWorkbench workbench)
@@ -80,6 +81,9 @@ public class McpHttpServerPreferencePage extends PreferencePage implements IWork
 
         // Editors for files changed by MCP tools
         createEditorsGroup(container);
+
+        // Long operations Group
+        createLongOperationsGroup(container);
 
         // Server Status Group
         createServerStatusGroup(container);
@@ -283,6 +287,20 @@ public class McpHttpServerPreferencePage extends PreferencePage implements IWork
         editorKeepMaxSpinner.setEnabled(selectedEditorPolicy() == McpEditorPolicy.KEEP_AT_MOST_N);
     }
 
+    private void createLongOperationsGroup(Composite parent)
+    {
+        Group group = new Group(parent, SWT.NONE);
+        group.setText("Long Operations");
+        group.setLayout(new GridLayout(1, false));
+        group.setLayoutData(new GridData(SWT.FILL, SWT.TOP, true, false));
+
+        progressViewJobsCheckbox = new Button(group, SWT.CHECK);
+        progressViewJobsCheckbox.setText("Show long MCP operations in the Progress view");
+        progressViewJobsCheckbox.setToolTipText("Long running tools such as builds and test runs then run as Eclipse jobs: "
+                + "they show in the Progress view with their progress and a Cancel button. Applies to the next tool call.");
+        progressViewJobsCheckbox.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false));
+    }
+
     private void createServerStatusGroup(Composite parent)
     {
         Group statusGroup = new Group(parent, SWT.NONE);
@@ -411,7 +429,9 @@ public class McpHttpServerPreferencePage extends PreferencePage implements IWork
         McpEditorSettings editorSettings = new McpEditorSettings(selectedEditorPolicy(),
                 editorKeepMaxSpinner.getSelection(), editorBringToFrontCheckbox.getSelection());
 
-        presenter.savePreferences(port, hostname, token, toolPrefix, enabled, policy, confirmationTimeout, editorSettings);
+        boolean progressViewJobs = progressViewJobsCheckbox.getSelection();
+
+        presenter.savePreferences(port, hostname, token, toolPrefix, enabled, policy, confirmationTimeout, editorSettings, progressViewJobs);
     }
 
     @Override
@@ -452,6 +472,13 @@ public class McpHttpServerPreferencePage extends PreferencePage implements IWork
             editorKeepMaxSpinner.setSelection( settings.keepMax() );
             editorBringToFrontCheckbox.setSelection( settings.bringToFront() );
             updateEditorKeepMaxEnablement();
+        } );
+    }
+
+    public void updateProgressViewJobs( boolean progressViewJobs )
+    {
+        uiSync.asyncExec(() -> {
+            progressViewJobsCheckbox.setSelection( progressViewJobs );
         } );
     }
 

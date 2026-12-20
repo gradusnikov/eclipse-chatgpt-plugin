@@ -31,6 +31,8 @@ public class PreferenceConstants
     public static final String ASSISTAI_MCP_EDITOR_KEEP_MAX = "AssistAIMcpEditorKeepMax";
     // Whether showing an MCP edit activates its editor.
     public static final String ASSISTAI_MCP_EDITOR_BRING_TO_FRONT = "AssistAIMcpEditorBringToFront";
+    // Whether long execution MCP tools run as Eclipse jobs, shown in the Progress view.
+    public static final String ASSISTAI_MCP_PROGRESS_VIEW_JOBS = "AssistAIMcpProgressViewJobs";
 
     // Code Completion preferences
     public static final String ASSISTAI_COMPLETION_ENABLED = "AssistAICompletionEnabled";

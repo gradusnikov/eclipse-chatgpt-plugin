@@ -55,7 +55,8 @@ public class McpHttpServerPreferencePresenter
      * @param enabled whether the server is enabled
      */
     public void savePreferences(int port, String hostname, String token, String toolPrefix, boolean enabled,
-            ConfirmationPolicy confirmationPolicy, int confirmationTimeoutSeconds, McpEditorSettings editorSettings)
+            ConfirmationPolicy confirmationPolicy, int confirmationTimeoutSeconds, McpEditorSettings editorSettings,
+            boolean progressViewJobs)
     {
         HttpMcpServerPreferences preferences = new HttpMcpServerPreferences(port, hostname, token, toolPrefix);
         preferencesProvider.save(preferences);
@@ -65,6 +66,8 @@ public class McpHttpServerPreferencePresenter
         preferencesProvider.saveConfirmation(confirmationPolicy, confirmationTimeoutSeconds);
         // Read at each edit, so it too applies without a restart.
         preferencesProvider.saveEditorSettings(editorSettings);
+        // Read at every long tool call, so it applies to the next one.
+        preferencesProvider.setProgressViewJobs(progressViewJobs);
         
         logger.info( "MCP Http server preferences updated" );
         initializeView( view );
@@ -104,6 +107,7 @@ public class McpHttpServerPreferencePresenter
             view.updateHttpMcpEnbled( preferencesProvider.isEnabled() );
             view.updateConfirmation( preferencesProvider.getConfirmationPolicy(), preferencesProvider.getConfirmationTimeoutSeconds() );
             view.updateEditorSettings( preferencesProvider.getEditorSettings() );
+            view.updateProgressViewJobs( preferencesProvider.isProgressViewJobs() );
             view.updateServerStatus( httpServerRegistry.isRunning() );
             view.updateEnabledEndpoints( httpServerRegistry.listEndpoints() );
         }
