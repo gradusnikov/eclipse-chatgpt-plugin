@@ -509,6 +509,10 @@ public class UnitTestService {
      * so an interactive launch the user starts is unaffected beyond that window. A run
      * that then fails because of the compile errors comes back as an ordinary launch
      * failure - which is what the caller wants: never block, just report.
+     * <p>
+     * A launch that builds first may also change classes of another program, one already
+     * running in debug mode. JDT then replaces them there and reports a refusal in a dialog
+     * as well, which {@link HotCodeReplaceWatch} keeps away.
      *
      * @param launchAction performs the actual {@code configuration.launch(...)} call
      */
@@ -517,7 +521,7 @@ public class UnitTestService {
         IEclipsePreferences prefs = InstanceScope.INSTANCE.getNode( DEBUG_CORE_NODE );
         boolean previous = prefs.getBoolean( PREF_ENABLE_STATUS_HANDLERS, true );
         prefs.putBoolean( PREF_ENABLE_STATUS_HANDLERS, false );
-        try
+        try ( HotCodeReplaceWatch hotCodeReplace = HotCodeReplaceWatch.start() )
         {
             return launchAction.launch();
         }
