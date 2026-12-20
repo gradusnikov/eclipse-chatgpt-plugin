@@ -5,6 +5,8 @@ import org.eclipse.jface.preference.IPreferenceStore;
 
 import com.github.gradusnikov.eclipse.assistai.Activator;
 import com.github.gradusnikov.eclipse.assistai.mcp.elicitation.ConfirmationPolicy;
+import com.github.gradusnikov.eclipse.assistai.mcp.services.McpEditorPolicy;
+import com.github.gradusnikov.eclipse.assistai.mcp.services.McpEditorSettings;
 import com.github.gradusnikov.eclipse.assistai.preferences.PreferenceConstants;
 
 import jakarta.inject.Singleton;
@@ -79,6 +81,28 @@ public class HttpMcpServerPreferencesProvider
     }
 
     /**
+     * @return what happens to the editors of files changed by MCP tools
+     */
+    public McpEditorSettings getEditorSettings()
+    {
+        return McpEditorSettings.fromPreferences();
+    }
+
+    /**
+     * Stores the editor settings for files changed by MCP tools.
+     *
+     * @param settings the policy, the limit for {@link McpEditorPolicy#KEEP_AT_MOST_N} and
+     *                 whether an edited file's editor is brought to the front
+     */
+    public void saveEditorSettings( McpEditorSettings settings )
+    {
+        IPreferenceStore preferenceStore = Activator.getDefault().getPreferenceStore();
+        preferenceStore.setValue( PreferenceConstants.ASSISTAI_MCP_EDITOR_POLICY, settings.policy().name() );
+        preferenceStore.setValue( PreferenceConstants.ASSISTAI_MCP_EDITOR_KEEP_MAX, settings.keepMax() );
+        preferenceStore.setValue( PreferenceConstants.ASSISTAI_MCP_EDITOR_BRING_TO_FRONT, settings.bringToFront() );
+    }
+
+    /**
      * @return whether long execution tools run as Eclipse jobs, shown in the Progress view
      */
     public boolean isProgressViewJobs()
@@ -101,6 +125,9 @@ public class HttpMcpServerPreferencesProvider
         IPreferenceStore preferenceStore = Activator.getDefault().getPreferenceStore();
         preferenceStore.setToDefault( PreferenceConstants.ASSISTAI_MCP_CONFIRMATION_POLICY );
         preferenceStore.setToDefault( PreferenceConstants.ASSISTAI_MCP_CONFIRMATION_TIMEOUT_SECONDS );
+        preferenceStore.setToDefault( PreferenceConstants.ASSISTAI_MCP_EDITOR_POLICY );
+        preferenceStore.setToDefault( PreferenceConstants.ASSISTAI_MCP_EDITOR_KEEP_MAX );
+        preferenceStore.setToDefault( PreferenceConstants.ASSISTAI_MCP_EDITOR_BRING_TO_FRONT );
         preferenceStore.setToDefault( PreferenceConstants.ASSISTAI_MCP_PROGRESS_VIEW_JOBS );
         
         preferenceStore.setToDefault(com.github.gradusnikov.eclipse.assistai.preferences.PreferenceConstants.ASSISTAI_MCP_HTTP_HOSTNAME);
