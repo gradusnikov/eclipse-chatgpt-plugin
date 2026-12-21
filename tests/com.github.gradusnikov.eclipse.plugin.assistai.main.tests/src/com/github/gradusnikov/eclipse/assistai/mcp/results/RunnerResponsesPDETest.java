@@ -221,6 +221,21 @@ public class RunnerResponsesPDETest
         assertEquals( "boolean", jsonType( breakpoint, "enabled" ) );
         assertTrue( breakpoint.containsKey( "condition" ) );
         assertEquals( "integer", jsonType( breakpoint, "hitCount" ) );
+        assertTrue( breakpoint.containsKey( "suspendPolicy" ) );
+        assertEquals( "boolean", jsonType( breakpoint, "conditionEnabled" ) );
+        assertTrue( breakpoint.containsKey( "conditionSuspendWhen" ) );
+        assertTrue( breakpoint.containsKey( "kind" ) );
+        assertEquals( "boolean", jsonType( properties( BreakpointsResponse.class ), "skipAllBreakpoints" ) );
+    }
+
+    @Test
+    public void skipAllBreakpointsIsSaidInTheSummary()
+    {
+        BreakpointsResponse response = BreakpointsResponse.of( List.of(), true );
+
+        assertTrue( response.skipAllBreakpoints() );
+        assertTrue( response.summaryText().contains( "Skip All Breakpoints" ), response.summaryText() );
+        assertFalse( BreakpointsResponse.of( List.of() ).skipAllBreakpoints() );
     }
 
     @Test
@@ -238,11 +253,14 @@ public class RunnerResponsesPDETest
     {
         BreakpointsResponse response = BreakpointsResponse.of( List.of(
                 new BreakpointsResponse.BreakpointInfo( "P", "src/A.java", "com.example.A", 10,
-                        true, null, 0, "org.eclipse.jdt.debug" ),
+                        true, null, 0, "org.eclipse.jdt.debug", BreakpointsResponse.Kind.LINE,
+                        BreakpointsResponse.SuspendPolicy.THREAD, false, null ),
                 new BreakpointsResponse.BreakpointInfo( "P", "src/A.java", "com.example.A", 20,
-                        false, "i > 100", 0, "org.eclipse.jdt.debug" ),
+                        false, "i > 100", 0, "org.eclipse.jdt.debug", BreakpointsResponse.Kind.LINE,
+                        BreakpointsResponse.SuspendPolicy.VM, true, BreakpointsResponse.ConditionSuspendWhen.TRUE ),
                 new BreakpointsResponse.BreakpointInfo( "P", "src/B.java", "com.example.B", 5,
-                        true, null, 3, "org.eclipse.jdt.debug" ) ) );
+                        true, null, 3, "org.eclipse.jdt.debug", BreakpointsResponse.Kind.LINE,
+                        BreakpointsResponse.SuspendPolicy.THREAD, false, null ) ) );
 
         // "Three breakpoints, one of them off" is the thing a caller acts on, and it
         // must survive without counting bracketed words in a listing.

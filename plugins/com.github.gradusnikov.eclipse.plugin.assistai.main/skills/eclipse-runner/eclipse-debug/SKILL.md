@@ -12,7 +12,7 @@ Full interactive debugging using Eclipse's JDT debugger. Set breakpoints, step t
 
 Tools are named here without the prefix your client adds for the server it reached them on.
 
-- On this server (`eclipse-runner`): `debugJavaApplication`, `launchConfiguration`, `listLaunchConfigurations`, `stopApplication`, `listActiveLaunches`, `toggleBreakpoint`, `setConditionalBreakpoint`, `listBreakpoints`, `removeAllBreakpoints`, `getStackTrace`, `evaluateExpression`, `resumeDebug`, `stepOver`, `stepInto`, `stepReturn`, `hotCodeReplace`
+- On this server (`eclipse-runner`): `debugJavaApplication`, `launchConfiguration`, `listLaunchConfigurations`, `stopApplication`, `listActiveLaunches`, `toggleBreakpoint`, `setConditionalBreakpoint`, `listBreakpoints`, `setBreakpointEnabled`, `setSkipAllBreakpoints`, `removeAllBreakpoints`, `getStackTrace`, `evaluateExpression`, `resumeDebug`, `stepOver`, `stepInto`, `stepReturn`, `hotCodeReplace`
 - On `eclipse-ide`: `getConsoleOutput`
 - On `eclipse-pde`: `restartMcpServers`, `reloadWorkspaceBundle`
 
@@ -20,7 +20,9 @@ Tools are named here without the prefix your client adds for the server it reach
 
 - **toggleBreakpoint** — Set or remove a line breakpoint. Provide `projectName`, `typeName` (fully qualified), and `lineNumber`.
 - **setConditionalBreakpoint** — Set a breakpoint with a condition. Only triggers when the condition is true. Also supports `hitCount` (trigger after N hits).
-- **listBreakpoints** — Show all breakpoints with location, enabled status, and conditions.
+- **listBreakpoints** — Show all breakpoints with location, enabled status, conditions, suspend policy, and whether Skip All Breakpoints is on.
+- **setBreakpointEnabled** — Disable or enable one breakpoint, keeping it with its condition. Prefer it to deleting a breakpoint the user set.
+- **setSkipAllBreakpoints** — Turn Eclipse's Skip All Breakpoints on or off. If a breakpoint you set never hits, check `skipAllBreakpoints` in listBreakpoints; the user may have turned it on on purpose, so put it back when done.
 - **removeAllBreakpoints** — Clear all breakpoints.
 
 ## Launch

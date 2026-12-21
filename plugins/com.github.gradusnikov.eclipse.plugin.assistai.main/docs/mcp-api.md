@@ -51,7 +51,7 @@ a `status` a caller can branch on, and `diagnostics` carrying a coded
 | [eclipse-git](#eclipse-git) | 30 |
 | [eclipse-ide](#eclipse-ide) | 49 |
 | [eclipse-pde](#eclipse-pde) | 6 |
-| [eclipse-runner](#eclipse-runner) | 19 |
+| [eclipse-runner](#eclipse-runner) | 21 |
 | [eclipse-tcpip-monitor](#eclipse-tcpip-monitor) | 14 |
 | [memory](#memory) | 6 |
 | [time](#time) | 2 |
@@ -1557,7 +1557,7 @@ Lists the applications Eclipse is currently running or debugging. Each launch re
 
 ### `listBreakpoints`
 
-Lists all breakpoints currently set in the workspace. Each breakpoint reports projectName and a project-relative filePath, which the reading and editing tools take directly, plus typeName, a 1-based lineNumber, enabled, condition and hitCount. No breakpoints is an empty breakpoints list with totalBreakpoints = 0, not a message.
+Lists all breakpoints currently set in the workspace. Each breakpoint reports projectName and a project-relative filePath, which the reading and editing tools take directly, plus typeName, a 1-based lineNumber, enabled, condition and hitCount. kind says what it watches (LINE, METHOD, WATCHPOINT, EXCEPTION, CLASS_PREPARE, OTHER) and suspendPolicy whether a hit suspends only the THREAD that hit it or the whole VM. A condition can be kept but switched off: conditionEnabled says whether it is checked, and conditionSuspendWhen whether it suspends when TRUE or when its value changes (VALUE_CHANGES). Eclipse has no setting to ignore a condition that fails to compile or throws: such a condition always suspends the thread and opens a 'Conditional Breakpoint Error' dialog in the IDE. skipAllBreakpoints is true when Eclipse's Skip All Breakpoints switch is on, and then no breakpoint suspends anything. No breakpoints is an empty breakpoints list with totalBreakpoints = 0, not a message.
 
 **Returns** [`BreakpointsResponse`](#breakpointsresponse)
 
@@ -1603,6 +1603,19 @@ Launches a Java application in run mode. Specify the project and fully qualified
 
 **Returns** [`LaunchResponse`](#launchresponse)
 
+### `setBreakpointEnabled`
+
+Enables or disables the line breakpoint at a type and line, keeping it with its condition, hit count and suspend policy - what ticking or unticking it in the Breakpoints view does. Use it instead of toggleBreakpoint or removeAllBreakpoints when a breakpoint is in the way: the user's breakpoint survives and can be switched back on. action is ENABLED or DISABLED, and the summary says whether it was already so. status is BREAKPOINT_NOT_FOUND when no breakpoint is at that line; nothing is created. A thread already suspended at the breakpoint stays suspended; resume it with resumeDebug.
+
+| Parameter | Type | | Description |
+|---|---|---|---|
+| `projectName` | string |  | The project the breakpoint is in, as listBreakpoints reports it; echoed back in the result |
+| `typeName` | string | \* | The fully qualified type name, as listBreakpoints reports it (e.g., 'com.example.Main') |
+| `lineNumber` | integer | \* | The 1-based line number of the breakpoint |
+| `enabled` | boolean | \* | true to enable the breakpoint, false to disable it |
+
+**Returns** [`BreakpointResponse`](#breakpointresponse)
+
 ### `setConditionalBreakpoint`
 
 Sets a breakpoint that only triggers when a condition evaluates to true, replacing any breakpoint already at that location. The condition comes back in its own field of the reported breakpoint, so a condition containing ':' no longer has to be recovered by splitting a sentence. action is SET or REPLACED. The location is validated first: TYPE_NOT_FOUND or INVALID_LINE means nothing was created.
@@ -1616,6 +1629,16 @@ Sets a breakpoint that only triggers when a condition evaluates to true, replaci
 | `hitCount` | integer |  | Optional: breakpoint triggers only after being hit N times. Default: 0 (disabled) |
 
 **Returns** [`BreakpointResponse`](#breakpointresponse)
+
+### `setSkipAllBreakpoints`
+
+Turns Eclipse's Skip All Breakpoints switch on or off - the toolbar button of the Breakpoints view. While it is on no breakpoint suspends anything, whatever its own enabled state; listBreakpoints reports it as skipAllBreakpoints. Every breakpoint keeps its enabled state, condition and hit count, so turning it off brings back exactly what was there. The user may have turned it on on purpose to get past standing breakpoints: when one breakpoint is in the way, prefer setBreakpointEnabled, and when you change this switch for your own work, put it back to wasSkipping when you are done. skipAllBreakpoints is where the switch is now, wasSkipping where it was, and changed whether this call moved it.
+
+| Parameter | Type | | Description |
+|---|---|---|---|
+| `skip` | boolean | \* | true to skip all breakpoints, false to let enabled breakpoints suspend again |
+
+**Returns** [`SkipAllBreakpointsResponse`](#skipallbreakpointsresponse)
 
 ### `stepInto` *(long)*
 
@@ -2875,6 +2898,7 @@ Reads the content of the given web page and returns it as markdown, together wit
 |---|---|
 | `totalBreakpoints` | `int` |
 | `enabledCount` | `int` |
+| `skipAllBreakpoints` | `boolean` |
 | `breakpoints` | [`BreakpointsResponseBreakpointInfo`](#breakpointsresponsebreakpointinfo)[] |
 | `summaryText` | `String` |
 
@@ -2912,6 +2936,16 @@ Reads the content of the given web page and returns it as markdown, together wit
 | `lineNumber` | `int` |
 | `breakpoint` | [`BreakpointsResponseBreakpointInfo`](#breakpointsresponsebreakpointinfo) |
 | `diagnostics` | [`Diagnostic`](#diagnostic)[] |
+| `summaryText` | `String` |
+| `skipAllBreakpoints` | `boolean` |
+
+### `SkipAllBreakpointsResponse`
+
+| Field | Type |
+|---|---|
+| `skipAllBreakpoints` | `boolean` |
+| `wasSkipping` | `boolean` |
+| `changed` | `boolean` |
 | `summaryText` | `String` |
 
 ### `StopApplicationResponse`
@@ -3770,6 +3804,10 @@ Reads the content of the given web page and returns it as markdown, together wit
 | `condition` | `String` |
 | `hitCount` | `int` |
 | `modelIdentifier` | `String` |
+| `kind` | [`BreakpointsResponseKind`](#breakpointsresponsekind) |
+| `suspendPolicy` | [`BreakpointsResponseSuspendPolicy`](#breakpointsresponsesuspendpolicy) |
+| `conditionEnabled` | `boolean` |
+| `conditionSuspendWhen` | [`BreakpointsResponseConditionSuspendWhen`](#breakpointsresponseconditionsuspendwhen) |
 
 ### `LaunchConfigurationsResponseLaunchConfigurationInfo`
 
@@ -3791,11 +3829,11 @@ Reads the content of the given web page and returns it as markdown, together wit
 
 ### `BreakpointResponseStatus`
 
-`OK` \| `PROJECT_NOT_FOUND` \| `TYPE_NOT_FOUND` \| `INVALID_LINE` \| `FAILED`
+`OK` \| `PROJECT_NOT_FOUND` \| `TYPE_NOT_FOUND` \| `INVALID_LINE` \| `BREAKPOINT_NOT_FOUND` \| `FAILED`
 
 ### `BreakpointResponseAction`
 
-`SET` \| `REMOVED` \| `REPLACED` \| `NONE`
+`SET` \| `REMOVED` \| `REPLACED` \| `ENABLED` \| `DISABLED` \| `NONE`
 
 ### `StopApplicationResponseStatus`
 
@@ -3972,6 +4010,18 @@ Reads the content of the given web page and returns it as markdown, together wit
 | `label` | `String` |
 | `terminated` | `boolean` |
 | `pid` | `Long` |
+
+### `BreakpointsResponseKind`
+
+`LINE` \| `METHOD` \| `WATCHPOINT` \| `EXCEPTION` \| `CLASS_PREPARE` \| `OTHER`
+
+### `BreakpointsResponseSuspendPolicy`
+
+`THREAD` \| `VM`
+
+### `BreakpointsResponseConditionSuspendWhen`
+
+`TRUE` \| `VALUE_CHANGES`
 
 ### `TcpIpMessageSearchResponseHit`
 

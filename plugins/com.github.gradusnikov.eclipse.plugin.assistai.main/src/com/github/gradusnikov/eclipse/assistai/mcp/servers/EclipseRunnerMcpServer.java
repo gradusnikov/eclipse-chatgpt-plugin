@@ -15,6 +15,7 @@ import com.github.gradusnikov.eclipse.assistai.mcp.results.EvaluationResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.HotCodeReplaceResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.LaunchConfigurationsResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.LaunchResponse;
+import com.github.gradusnikov.eclipse.assistai.mcp.results.SkipAllBreakpointsResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.StackTraceResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.StepResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.StopApplicationResponse;
@@ -173,11 +174,43 @@ public class EclipseRunnerMcpServer
     @Tool(name = "listBreakpoints",
           description = "Lists all breakpoints currently set in the workspace. "
               + "Each breakpoint reports projectName and a project-relative filePath, which the reading and editing tools take directly, plus typeName, a 1-based lineNumber, enabled, condition and hitCount. "
+              + "kind says what it watches (LINE, METHOD, WATCHPOINT, EXCEPTION, CLASS_PREPARE, OTHER) and suspendPolicy whether a hit suspends only the THREAD that hit it or the whole VM. "
+              + "A condition can be kept but switched off: conditionEnabled says whether it is checked, and conditionSuspendWhen whether it suspends when TRUE or when its value changes (VALUE_CHANGES). "
+              + "Eclipse has no setting to ignore a condition that fails to compile or throws: such a condition always suspends the thread and opens a 'Conditional Breakpoint Error' dialog in the IDE. "
+              + "skipAllBreakpoints is true when Eclipse's Skip All Breakpoints switch is on, and then no breakpoint suspends anything. "
               + "No breakpoints is an empty breakpoints list with totalBreakpoints = 0, not a message.",
           type = "object", outputType = BreakpointsResponse.class)
     public BreakpointsResponse listBreakpoints()
     {
         return javaLaunchService.listBreakpoints();
+    }
+
+    @Tool(name = "setBreakpointEnabled",
+          description = "Enables or disables the line breakpoint at a type and line, keeping it with its condition, hit count and suspend policy - what ticking or unticking it in the Breakpoints view does. "
+              + "Use it instead of toggleBreakpoint or removeAllBreakpoints when a breakpoint is in the way: the user's breakpoint survives and can be switched back on. "
+              + "action is ENABLED or DISABLED, and the summary says whether it was already so. status is BREAKPOINT_NOT_FOUND when no breakpoint is at that line; nothing is created. "
+              + "A thread already suspended at the breakpoint stays suspended; resume it with resumeDebug.",
+          type = "object", outputType = BreakpointResponse.class)
+    public BreakpointResponse setBreakpointEnabled(
+            @ToolParam(name = "projectName", description = "The project the breakpoint is in, as listBreakpoints reports it; echoed back in the result", required = false) String projectName,
+            @ToolParam(name = "typeName", description = "The fully qualified type name, as listBreakpoints reports it (e.g., 'com.example.Main')") String typeName,
+            @ToolParam(name = "lineNumber", type = "integer", description = "The 1-based line number of the breakpoint") String lineNumber,
+            @ToolParam(name = "enabled", type = "boolean", description = "true to enable the breakpoint, false to disable it") String enabled)
+    {
+        return javaLaunchService.setBreakpointEnabled(projectName, typeName, Integer.parseInt(lineNumber),
+                Boolean.parseBoolean(enabled));
+    }
+
+    @Tool(name = "setSkipAllBreakpoints",
+          description = "Turns Eclipse's Skip All Breakpoints switch on or off - the toolbar button of the Breakpoints view. While it is on no breakpoint suspends anything, whatever its own enabled state; listBreakpoints reports it as skipAllBreakpoints. "
+              + "Every breakpoint keeps its enabled state, condition and hit count, so turning it off brings back exactly what was there. "
+              + "The user may have turned it on on purpose to get past standing breakpoints: when one breakpoint is in the way, prefer setBreakpointEnabled, and when you change this switch for your own work, put it back to wasSkipping when you are done. "
+              + "skipAllBreakpoints is where the switch is now, wasSkipping where it was, and changed whether this call moved it.",
+          type = "object", outputType = SkipAllBreakpointsResponse.class)
+    public SkipAllBreakpointsResponse setSkipAllBreakpoints(
+            @ToolParam(name = "skip", type = "boolean", description = "true to skip all breakpoints, false to let enabled breakpoints suspend again") String skip)
+    {
+        return javaLaunchService.setSkipAllBreakpoints(Boolean.parseBoolean(skip));
     }
 
     @Tool(name = "removeAllBreakpoints",
