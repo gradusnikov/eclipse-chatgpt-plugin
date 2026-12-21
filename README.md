@@ -272,7 +272,9 @@ Direct file-editing tools complete a workspace synchronization barrier before re
 | listActiveLaunches | List all running/debugging applications |
 | toggleBreakpoint | Set or remove a line breakpoint |
 | setConditionalBreakpoint | Breakpoint with condition expression and optional hit count |
-| listBreakpoints | List all breakpoints with status and conditions |
+| listBreakpoints | List all breakpoints with status, conditions and suspend policy |
+| setBreakpointEnabled | Enable or disable a breakpoint without deleting it |
+| setSkipAllBreakpoints | Turn Skip All Breakpoints on or off |
 | removeAllBreakpoints | Remove all breakpoints |
 | getStackTrace | Stack trace of all threads with local variables |
 | evaluateExpression | Evaluate a Java expression in a suspended debug frame |

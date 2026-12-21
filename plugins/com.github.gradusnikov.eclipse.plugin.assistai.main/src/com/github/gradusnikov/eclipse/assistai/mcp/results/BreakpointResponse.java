@@ -5,7 +5,8 @@ import java.util.List;
 /**
  * What a breakpoint write did.
  * <p>
- * One record for {@code toggleBreakpoint} and {@code setConditionalBreakpoint}, because
+ * One record for {@code toggleBreakpoint}, {@code setConditionalBreakpoint} and
+ * {@code setBreakpointEnabled}, because
  * they have one shape: both end with a breakpoint that either exists or does not, and
  * the caller's next question is the same - where is it, and is it armed. The breakpoint
  * itself is reported as the {@link BreakpointsResponse.BreakpointInfo} the read tool
@@ -31,6 +32,8 @@ import java.util.List;
  * @param breakpoint the breakpoint that now exists, or - for {@link Action#REMOVED} -
  *            the one that was taken away, read before it was deleted. Null when nothing
  *            was created and nothing removed
+ * @param skipAllBreakpoints Eclipse's Skip All Breakpoints switch is on, so even an
+ *            enabled breakpoint suspends nothing until it is turned off
  */
 public record BreakpointResponse(
     Status status,
@@ -40,9 +43,38 @@ public record BreakpointResponse(
     int lineNumber,
     BreakpointsResponse.BreakpointInfo breakpoint,
     List<Diagnostic> diagnostics,
-    String summaryText
+    String summaryText,
+    boolean skipAllBreakpoints
 )
 {
+    public BreakpointResponse( Status status, Action action, String projectName, String typeName, int lineNumber,
+            BreakpointsResponse.BreakpointInfo breakpoint, List<Diagnostic> diagnostics, String summaryText )
+    {
+        this( status, action, projectName, typeName, lineNumber, breakpoint, diagnostics, summaryText, false );
+    }
+
+    /**
+     * This response, saying whether Skip All Breakpoints is on. When it is and the call
+     * left an enabled breakpoint behind, the summary says the breakpoint will not
+     * suspend: an agent that set one and then waited for it had no way to learn why
+     * nothing stopped.
+     */
+    public BreakpointResponse withSkipAllBreakpoints( boolean skipAll )
+    {
+        if ( !skipAll )
+        {
+            return this;
+        }
+        boolean armed = breakpoint != null && breakpoint.enabled()
+                && ( action == Action.SET || action == Action.REPLACED || action == Action.ENABLED );
+        String summary = armed
+                ? summaryText + " Skip All Breakpoints is on, so it will not suspend anything until"
+                        + " setSkipAllBreakpoints(skip=false) or the Breakpoints view turns that off."
+                : summaryText;
+        return new BreakpointResponse( status, action, projectName, typeName, lineNumber, breakpoint, diagnostics,
+                summary, true );
+    }
+
     /** Which way the door went. */
     public enum Action
     {
@@ -52,6 +84,10 @@ public record BreakpointResponse(
         REMOVED,
         /** There was one, it was replaced - what setting a condition over an existing breakpoint does. */
         REPLACED,
+        /** The breakpoint was switched on, or already was; it is kept either way. */
+        ENABLED,
+        /** The breakpoint was switched off, or already was; it is kept, with its condition and hit count. */
+        DISABLED,
         /** Nothing changed, because the request did not validate. */
         NONE
     }
@@ -66,6 +102,8 @@ public record BreakpointResponse(
         TYPE_NOT_FOUND,
         /** The type's source file has no such line. */
         INVALID_LINE,
+        /** No breakpoint at that type and line - nothing to enable or disable. */
+        BREAKPOINT_NOT_FOUND,
         /** The breakpoint manager refused - see diagnostics. */
         FAILED
     }
@@ -115,6 +153,28 @@ public record BreakpointResponse(
         return new BreakpointResponse( Status.INVALID_LINE, Action.NONE, projectName, typeName, lineNumber, null,
                 List.of( Diagnostic.fatal( DiagnosticCode.INVALID_RANGE, detail ) ),
                 "No breakpoint was set: " + detail );
+    }
+
+    public static BreakpointResponse notFound( String projectName, String typeName, int lineNumber )
+    {
+        return new BreakpointResponse( Status.BREAKPOINT_NOT_FOUND, Action.NONE, projectName, typeName, lineNumber,
+                null,
+                List.of( Diagnostic.fatal( DiagnosticCode.RESOURCE_NOT_FOUND,
+                        "No breakpoint at " + location( typeName, lineNumber ) + "; listBreakpoints shows those set." ) ),
+                "Nothing changed: no breakpoint at " + location( typeName, lineNumber ) + "." );
+    }
+
+    /**
+     * @param changed false when the breakpoint was already in the state asked for
+     */
+    public static BreakpointResponse enabledChanged( String projectName, String typeName, int lineNumber,
+            BreakpointsResponse.BreakpointInfo breakpoint, boolean changed )
+    {
+        String state = breakpoint.enabled() ? "enabled" : "disabled";
+        return new BreakpointResponse( Status.OK, breakpoint.enabled() ? Action.ENABLED : Action.DISABLED,
+                projectName, typeName, lineNumber, breakpoint, Diagnostic.none(),
+                "Breakpoint at " + location( typeName, lineNumber )
+                        + ( changed ? " " + state + "." : " was already " + state + "." ) );
     }
 
     public static BreakpointResponse failed( String projectName, String typeName, int lineNumber,
