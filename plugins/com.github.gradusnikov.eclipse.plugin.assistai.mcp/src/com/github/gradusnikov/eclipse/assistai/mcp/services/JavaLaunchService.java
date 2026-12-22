@@ -1,8 +1,10 @@
 package com.github.gradusnikov.eclipse.assistai.mcp.services;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
@@ -44,9 +46,15 @@ import org.eclipse.debug.core.model.IVariable;
 import org.eclipse.e4.core.di.annotations.Creatable;
 import org.eclipse.e4.ui.di.UISynchronize;
 import org.eclipse.jdt.core.ICompilationUnit;
+import org.eclipse.jdt.core.IJavaElement;
 import org.eclipse.jdt.core.IJavaProject;
+import org.eclipse.jdt.core.IMember;
+import org.eclipse.jdt.core.ISourceRange;
 import org.eclipse.jdt.core.IType;
 import org.eclipse.jdt.core.JavaCore;
+import org.eclipse.jface.text.BadLocationException;
+import org.eclipse.jface.text.Document;
+import org.eclipse.jface.text.IDocument;
 import org.eclipse.jdt.debug.core.IJavaBreakpoint;
 import org.eclipse.jdt.debug.core.IJavaClassPrepareBreakpoint;
 import org.eclipse.jdt.debug.core.IJavaDebugTarget;
@@ -700,8 +708,7 @@ public class JavaLaunchService
                 return invalid;
             }
 
-            IJavaLineBreakpoint created = JDIDebugModel.createLineBreakpoint(
-                    project, typeName, lineNumber, -1, -1, 0, true, null);
+            IJavaLineBreakpoint created = createLineBreakpoint( project, typeName, lineNumber );
 
             return BreakpointResponse.set( projectName, typeName, lineNumber, describeBreakpoint( created ) )
                     .withSkipAllBreakpoints( skipAllBreakpoints() );
@@ -758,6 +765,87 @@ public class JavaLaunchService
             return BreakpointResponse.invalidLine( projectName, typeName, lineNumber, totalLines );
         }
         return null;
+    }
+
+    /** Marker attributes JDT's debug UI reads to place a breakpoint in its member; see its BreakpointUtils. */
+    private static final String JDT_DEBUG_UI = "org.eclipse.jdt.debug.ui";
+    private static final String ATTR_ELEMENT_HANDLE = JDT_DEBUG_UI + ".JAVA_ELEMENT_HANDLE_ID";
+    private static final String ATTR_MEMBER_START = JDT_DEBUG_UI + ".member_start";
+    private static final String ATTR_MEMBER_END = JDT_DEBUG_UI + ".member_end";
+
+    /**
+     * Creates a line breakpoint the way the Java editor does: on the type's source file,
+     * carrying the type and the enclosing member.
+     * <p>
+     * Created on the project instead, as before, the breakpoint worked but showed no
+     * marker in the editor ruler, and the Breakpoints view could not name its method.
+     * A type with no source file in the workspace - a binary type - still gets the
+     * project, which is all there is to attach it to.
+     */
+    private IJavaLineBreakpoint createLineBreakpoint( IProject project, String typeName, int lineNumber )
+            throws CoreException
+    {
+        IResource resource = project;
+        Map<String, Object> attributes = new HashMap<>();
+
+        IType type = findBreakpointType( project, typeName );
+        if ( type != null )
+        {
+            if ( type.getResource() instanceof IFile file )
+            {
+                resource = file;
+            }
+            IMember member = memberAtLine( type, lineNumber );
+            // The editor records the type that declares the line's member - a nested
+            // type when the line is inside one - and that member's range.
+            IType declaring = member instanceof IType memberType ? memberType
+                    : member != null && member.getDeclaringType() != null ? member.getDeclaringType()
+                    : type;
+            attributes.put( ATTR_ELEMENT_HANDLE, declaring.getHandleIdentifier() );
+            JavaCore.addJavaElementMarkerAttributes( attributes, declaring );
+            ISourceRange range = member == null ? null : member.getSourceRange();
+            if ( range != null && range.getOffset() >= 0 )
+            {
+                attributes.put( ATTR_MEMBER_START, range.getOffset() );
+                attributes.put( ATTR_MEMBER_END, range.getOffset() + range.getLength() );
+            }
+        }
+
+        return JDIDebugModel.createLineBreakpoint( resource, typeName, lineNumber, -1, -1, 0, true, attributes );
+    }
+
+    /**
+     * The innermost member - method, initializer, field or type - whose source contains
+     * the first character of a line, or null when the type has no source.
+     */
+    private IMember memberAtLine( IType type, int lineNumber )
+    {
+        try
+        {
+            ICompilationUnit unit = type.getCompilationUnit();
+            String source = unit == null ? null : unit.getSource();
+            if ( source == null )
+            {
+                return null;
+            }
+            IDocument document = new Document( source );
+            int offset = document.getLineOffset( lineNumber - 1 );
+            int end = offset + document.getLineLength( lineNumber - 1 );
+            while ( offset < end && Character.isWhitespace( source.charAt( offset ) ) )
+            {
+                offset++;
+            }
+            IJavaElement element = unit.getElementAt( offset );
+            while ( element != null && !( element instanceof IMember ) )
+            {
+                element = element.getParent();
+            }
+            return (IMember) element;
+        }
+        catch ( CoreException | BadLocationException e )
+        {
+            return null;
+        }
     }
 
     /**
@@ -1998,8 +2086,7 @@ public class JavaLaunchService
                 existing.delete();
             }
 
-            IJavaLineBreakpoint bp = JDIDebugModel.createLineBreakpoint(
-                    project, typeName, lineNumber, -1, -1, 0, true, null);
+            IJavaLineBreakpoint bp = createLineBreakpoint( project, typeName, lineNumber );
 
             bp.setCondition(condition);
             bp.setConditionEnabled(true);
