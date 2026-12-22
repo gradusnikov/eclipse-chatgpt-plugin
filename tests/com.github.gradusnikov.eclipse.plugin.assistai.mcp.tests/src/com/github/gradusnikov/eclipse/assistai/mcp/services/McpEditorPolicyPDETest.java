@@ -29,6 +29,7 @@ import org.eclipse.e4.core.contexts.ContextInjectionFactory;
 import org.eclipse.e4.core.contexts.EclipseContextFactory;
 import org.eclipse.e4.core.contexts.IEclipseContext;
 import org.eclipse.e4.ui.di.UISynchronize;
+import org.eclipse.e4.ui.model.application.ui.basic.MPart;
 import org.eclipse.jdt.core.IClasspathEntry;
 import org.eclipse.jdt.core.IJavaProject;
 import org.eclipse.jdt.core.JavaCore;
@@ -134,7 +135,8 @@ public class McpEditorPolicyPDETest
         resourceCache = ContextInjectionFactory.make( ResourceCache.class, context );
         context.set( ResourceCache.class, resourceCache );
         service = ContextInjectionFactory.make( CodeEditingService.class, context );
-        // A fresh list per test; the shared one would carry editors across tests.
+        // Its own instance per test; the marks it reads live on the editors, which
+        // every test closes.
         service.editors = new McpEditors( McpEditorSettings::fromPreferences );
     }
 
@@ -366,6 +368,7 @@ public class McpEditorPolicyPDETest
 
         assertSame( editorA, editorOf( a ), "unsaved work is never closed" );
         assertEquals( 1, ui( service.editors::trackedCount ), "and it is handed back to the user" );
+        assertNull( persistedMarkOf( a ), "so it is the user's after a restart too" );
     }
 
     @Test
@@ -400,6 +403,62 @@ public class McpEditorPolicyPDETest
 
         assertNotNull( editorOf( b ), "a closed slot is free again" );
         assertNotNull( editorOf( c ) );
+    }
+
+    @Test
+    public void theLimitStillCountsEditorsOpenedBeforeARestart() throws Exception
+    {
+        setKeepAtMost( 2 );
+        IFile a = createFile( "a.txt" );
+        IFile b = createFile( "b.txt" );
+        IFile c = createFile( "c.txt" );
+        edit( "a.txt" );
+        edit( "b.txt" );
+
+        // A restart starts with nothing in memory; the marks are in the restored parts.
+        service.editors = new McpEditors( McpEditorSettings::fromPreferences );
+        edit( "c.txt" );
+
+        assertNull( editorOf( a ), "opened by MCP before, so still counted, and the oldest" );
+        assertNotNull( editorOf( b ) );
+        assertNotNull( editorOf( c ) );
+        assertEquals( 2, ui( service.editors::trackedCount ) );
+    }
+
+    @Test
+    public void restoredMarksKeepTheirOrder() throws Exception
+    {
+        setKeepAtMost( 3 );
+        IFile x = createFile( "x.txt" );
+        IFile y = createFile( "y.txt" );
+        IFile z = createFile( "z.txt" );
+        createFile( "new.txt" );
+        // As Eclipse restores them: open, with the marks saved in their parts' state,
+        // whose order differs from the order the editors were opened in.
+        markAsRestored( open( x, false ), 3_000L );
+        markAsRestored( open( y, false ), 1_000L );
+        markAsRestored( open( z, false ), 2_000L );
+
+        edit( "new.txt" );
+
+        assertNull( editorOf( y ), "y has the oldest mark" );
+        assertNotNull( editorOf( x ) );
+        assertNotNull( editorOf( z ) );
+        assertEquals( 3, ui( service.editors::trackedCount ) );
+    }
+
+    @Test
+    public void theMarkIsInThePartsPersistedState() throws Exception
+    {
+        setKeepAtMost( 5 );
+        IFile a = createFile( "a.txt" );
+        IFile mine = createFile( "mine.txt" );
+        open( mine, true );
+        edit( "a.txt" );
+        edit( "mine.txt" );
+
+        assertNotNull( persistedMarkOf( a ), "Eclipse saves the part's persisted state with the editor" );
+        assertNull( persistedMarkOf( mine ), "an editor the user opened is not MCP's" );
     }
 
     // ---- bring to front --------------------------------------------------
@@ -581,6 +640,22 @@ public class McpEditorPolicyPDETest
     private IEditorPart editorOf( IFile file ) throws Exception
     {
         return ui( () -> page().findEditor( new FileEditorInput( file ) ) );
+    }
+
+    /** @return the mark as the part's persisted state holds it, or null */
+    private String persistedMarkOf( IFile file ) throws Exception
+    {
+        return ui( () -> {
+            IEditorPart editor = page().findEditor( new FileEditorInput( file ) );
+            MPart part = editor == null ? null : McpEditors.partOf( (IEditorReference) page().getReference( editor ) );
+            return part == null ? null : part.getPersistedState().get( McpEditors.MARK );
+        } );
+    }
+
+    private void markAsRestored( IEditorPart editor, long editedAt ) throws Exception
+    {
+        ui( () -> McpEditors.partOf( (IEditorReference) page().getReference( editor ) ).getPersistedState()
+                .put( McpEditors.MARK, Long.toString( editedAt ) ) );
     }
 
     private int openEditorCount() throws Exception

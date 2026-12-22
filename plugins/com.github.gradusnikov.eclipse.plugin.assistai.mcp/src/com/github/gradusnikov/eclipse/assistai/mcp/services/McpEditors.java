@@ -1,14 +1,14 @@
 package com.github.gradusnikov.eclipse.assistai.mcp.services;
 
 import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Iterator;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Supplier;
 
 import org.eclipse.core.resources.IFile;
+import org.eclipse.e4.ui.model.application.ui.basic.MPart;
 import org.eclipse.jface.text.BadLocationException;
 import org.eclipse.jface.text.IDocument;
 import org.eclipse.ui.IEditorPart;
@@ -29,20 +29,27 @@ import org.eclipse.ui.texteditor.ITextEditor;
  * Shows the file an MCP tool changed, in the way the editor preferences ask for.
  * <p>
  * An edit is on disk before this runs, so the editor only shows the change. Under
- * {@link McpEditorPolicy#KEEP_AT_MOST_N} this remembers the editors it opened itself,
- * newest last, and closes the oldest of them once there are more than the limit. It
- * never closes an editor the user had open before the edit, nor one the user changed
- * (dirty) or pinned: such an editor is handed back to the user and forgotten.
+ * {@link McpEditorPolicy#KEEP_AT_MOST_N} this marks the editors it opened itself, and
+ * closes the oldest of them once there are more than the limit. It never closes an
+ * editor the user had open before the edit, nor one the user changed (dirty) or pinned:
+ * such an editor is handed back to the user and loses its mark.
  * <p>
- * Every method runs on the UI thread, inside the caller's {@code syncExec}; the list
- * is touched only there, so it needs no locking.
+ * The mark is the time of MCP's last edit, kept in the persisted state of the editor's
+ * part in the workbench model. Eclipse saves that state with the editors it restores
+ * at the next start, so the limit still applies to them after a restart; and it goes
+ * away with the part when the editor is closed, whoever closes it.
+ * <p>
+ * Every method runs on the UI thread, inside the caller's {@code syncExec}.
  */
 public class McpEditors
 {
     private static final McpEditors SHARED = new McpEditors( McpEditorSettings::fromPreferences );
 
-    /** An editor this class opened, and the page it lives on. */
-    private record Tracked( IWorkbenchPage page, IEditorReference reference )
+    /** The persisted-state key of the mark: the time of MCP's last edit, in milliseconds. */
+    static final String MARK = "com.github.gradusnikov.eclipse.assistai.mcpEditorEditedAt";
+
+    /** An editor this class opened, the page it lives on, and the time of its mark. */
+    private record Tracked( IWorkbenchPage page, IEditorReference reference, long editedAt )
     {
     }
 
@@ -64,7 +71,6 @@ public class McpEditors
     }
 
     private final Supplier<McpEditorSettings> settings;
-    private final List<Tracked>               opened = new ArrayList<>();
 
     /**
      * @return the instance every editing service shares, so the limit counts the editors
@@ -118,7 +124,6 @@ public class McpEditors
             return Shown.NONE;
         }
         McpEditorSettings current = settings();
-        forgetClosed();
 
         // What is in front before this call; with bring-to-front off it stays there.
         IWorkbenchPart previousActive = page.getActivePart();
@@ -197,7 +202,7 @@ public class McpEditors
             return true;
         }
         IWorkbenchPartReference reference = page.getReference( editor );
-        return reference instanceof IEditorReference editorReference && indexOf( editorReference ) >= 0;
+        return reference instanceof IEditorReference editorReference && markOf( editorReference ) != null;
     }
 
     /**
@@ -239,7 +244,7 @@ public class McpEditors
         else if ( !wasOpen && current.policy() == McpEditorPolicy.KEEP_AT_MOST_N )
         {
             // Not trimmed here: the reveal that follows the format counts it, and trims.
-            asReference( page, editor ).ifPresent( reference -> opened.add( new Tracked( page, reference ) ) );
+            asReference( page, editor ).ifPresent( this::mark );
         }
         if ( !current.bringToFront() && previousActive != editor )
         {
@@ -256,12 +261,11 @@ public class McpEditors
     }
 
     /**
-     * @return how many editors this instance opened and still tracks; for tests
+     * @return how many open editors carry MCP's mark; for tests
      */
     int trackedCount()
     {
-        forgetClosed();
-        return opened.size();
+        return tracked().size();
     }
 
     /** @return whether any editor was closed */
@@ -276,38 +280,39 @@ public class McpEditors
         {
             return false;
         }
-        int index = indexOf( reference.get() );
-        if ( index >= 0 )
+        // A new editor gets its mark; one edited again gets a newer one, so it becomes
+        // the newest. An editor the user had open stays theirs.
+        if ( !wasOpen || markOf( reference.get() ) != null )
         {
-            // Edited again: it becomes the newest.
-            opened.add( opened.remove( index ) );
-        }
-        else if ( !wasOpen )
-        {
-            opened.add( new Tracked( page, reference.get() ) );
+            mark( reference.get() );
         }
         return trim( reference.get(), current.keepMax() );
     }
 
     /**
-     * Closes the oldest tracked editors until at most {@code keepMax} remain. The editor
+     * Closes the oldest marked editors until at most {@code keepMax} remain. The editor
      * just shown is never closed; a dirty or pinned one is handed back to the user.
      */
     private boolean trim( IEditorReference current, int keepMax )
     {
         boolean closed = false;
-        Iterator<Tracked> oldestFirst = opened.iterator();
-        while ( opened.size() > keepMax && oldestFirst.hasNext() )
+        List<Tracked> oldestFirst = tracked();
+        int remaining = oldestFirst.size();
+        for ( Tracked candidate : oldestFirst )
         {
-            Tracked candidate = oldestFirst.next();
+            if ( remaining <= keepMax )
+            {
+                break;
+            }
             IEditorReference reference = candidate.reference();
             if ( reference == current )
             {
                 continue;
             }
-            oldestFirst.remove();
+            remaining--;
             if ( reference.isDirty() || isPinned( reference ) )
             {
+                unmark( reference );
                 continue;
             }
             closed |= candidate.page().closeEditors( new IEditorReference[] { reference }, false );
@@ -315,22 +320,93 @@ public class McpEditors
         return closed;
     }
 
-    /** Drops the editors that were closed since, by the user or otherwise. */
-    private void forgetClosed()
+    /**
+     * @return the open editors that carry MCP's mark, in every window, oldest first. An
+     *         editor closed since, by the user or otherwise, is no longer among them: its
+     *         part, and so its mark, is gone.
+     */
+    private static List<Tracked> tracked()
     {
-        opened.removeIf( tracked -> !Arrays.asList( tracked.page().getEditorReferences() ).contains( tracked.reference() ) );
-    }
-
-    private int indexOf( IEditorReference reference )
-    {
-        for ( int i = 0; i < opened.size(); i++ )
+        List<Tracked> tracked = new ArrayList<>();
+        if ( !PlatformUI.isWorkbenchRunning() )
         {
-            if ( opened.get( i ).reference() == reference )
+            return tracked;
+        }
+        for ( IWorkbenchWindow window : PlatformUI.getWorkbench().getWorkbenchWindows() )
+        {
+            for ( IWorkbenchPage page : window.getPages() )
             {
-                return i;
+                for ( IEditorReference reference : page.getEditorReferences() )
+                {
+                    Long editedAt = markOf( reference );
+                    if ( editedAt != null )
+                    {
+                        tracked.add( new Tracked( page, reference, editedAt ) );
+                    }
+                }
             }
         }
-        return -1;
+        tracked.sort( Comparator.comparingLong( Tracked::editedAt ) );
+        return tracked;
+    }
+
+    /**
+     * Marks an editor as MCP's, newer than every other mark: the clock, or one past the
+     * newest mark when the clock is behind it (two edits in the same millisecond, or a
+     * clock set back since an earlier session).
+     */
+    private void mark( IEditorReference reference )
+    {
+        MPart part = partOf( reference );
+        if ( part == null )
+        {
+            return;
+        }
+        long editedAt = System.currentTimeMillis();
+        List<Tracked> tracked = tracked();
+        if ( !tracked.isEmpty() )
+        {
+            editedAt = Math.max( editedAt, tracked.get( tracked.size() - 1 ).editedAt() + 1 );
+        }
+        part.getPersistedState().put( MARK, Long.toString( editedAt ) );
+    }
+
+    private static void unmark( IEditorReference reference )
+    {
+        MPart part = partOf( reference );
+        if ( part != null )
+        {
+            part.getPersistedState().remove( MARK );
+        }
+    }
+
+    /** @return the time of MCP's last edit in this editor, or null when it is not MCP's */
+    static Long markOf( IEditorReference reference )
+    {
+        MPart part = partOf( reference );
+        String value = part == null ? null : part.getPersistedState().get( MARK );
+        if ( value == null )
+        {
+            return null;
+        }
+        try
+        {
+            return Long.valueOf( value );
+        }
+        catch ( NumberFormatException e )
+        {
+            return null;
+        }
+    }
+
+    /**
+     * @return the part of an editor in the workbench model, also for an editor Eclipse
+     *         restored and has not created yet, or null when there is none
+     */
+    @SuppressWarnings( "restriction" )
+    static MPart partOf( IEditorReference reference )
+    {
+        return reference instanceof WorkbenchPartReference partReference ? partReference.getModel() : null;
     }
 
     private static Optional<IEditorReference> asReference( IWorkbenchPage page, IEditorPart editor )
