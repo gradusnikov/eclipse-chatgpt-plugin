@@ -15,7 +15,7 @@ import org.eclipse.jface.preference.IPreferenceStore;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.github.gradusnikov.eclipse.assistai.Activator;
+import com.github.gradusnikov.eclipse.assistai.chat.ChatPlugin;
 import com.github.gradusnikov.eclipse.assistai.preferences.PreferenceConstants;
 import com.google.common.collect.Iterables;
 
@@ -37,7 +37,7 @@ public class ModelApiDescriptorRepository
 	}
 	public IPreferenceStore getPreferenceStore()
 	{
-	    return Activator.getDefault().getPreferenceStore();
+	    return ChatPlugin.getDefault().getPreferenceStore();
 	}
 	
 	public List<ModelApiDescriptor> listModelApiDescriptors()

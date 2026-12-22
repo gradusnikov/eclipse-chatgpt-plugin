@@ -1,28 +1,22 @@
 Manifest-Version: 1.0
 Bundle-ManifestVersion: 2
-Bundle-Name: Tests
+Bundle-Name: AssistAI Chat Tests
 Bundle-SymbolicName: com.github.gradusnikov.eclipse.plugin.assistai.main.tests;singleton:=true
 Bundle-Version: 1.0.7.qualifier
-Export-Package: com.github.gradusnikov.eclipse.plugin.assistai.main,
- com.github.gradusnikov.eclipse.assistai.mcp.services,
- com.github.gradusnikov.eclipse.assistai.mcp.servers,
- com.github.gradusnikov.eclipse.plugin.assistai.mcp.services,
- com.github.gradusnikov.eclipse.plugin.assistai.mcp.transport,
- com.github.gradusnikov.eclipse.assistai.chat,
- com.github.gradusnikov.eclipse.assistai.prompt,
- com.github.gradusnikov.eclipse.assistai.services,
- com.github.gradusnikov.eclipse.assistai.tools
 Fragment-Host: com.github.gradusnikov.eclipse.plugin.assistai.main
-Require-Bundle: junit-jupiter-api,
+Require-Bundle: com.github.gradusnikov.eclipse.plugin.assistai.testsupport,
+ junit-jupiter-api,
  junit-platform-commons,
  org.opentest4j,
  org.eclipse.jdt.core,
- org.eclipse.jdt.launching,
- org.eclipse.pde.core,
  org.eclipse.swt,
- org.eclipse.team.core,
  slf4j.api
 Automatic-Module-Name: com.github.gradusnikov.eclipse.plugin.assistai.main.tests
 Bundle-RequiredExecutionEnvironment: JavaSE-21
-Import-Package: org.hamcrest;version="[3.0.0,4.0.0)",
+Import-Package: io.modelcontextprotocol.common;version="[2.2.0,3.0.0)",
+ io.modelcontextprotocol.modern;version="[2.2.0,3.0.0)",
+ io.modelcontextprotocol.modern.server;version="[2.2.0,3.0.0)",
+ io.modelcontextprotocol.modern.server.feature;version="[2.2.0,3.0.0)",
+ io.modelcontextprotocol.modern.server.transport;version="[2.2.0,3.0.0)",
+ org.hamcrest;version="[3.0.0,4.0.0)",
  org.jacoco.core.data;resolution:=optional

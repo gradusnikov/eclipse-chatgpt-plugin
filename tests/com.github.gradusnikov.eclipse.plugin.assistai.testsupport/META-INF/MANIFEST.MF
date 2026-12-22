@@ -1,0 +1,15 @@
+Manifest-Version: 1.0
+Bundle-ManifestVersion: 2
+Bundle-Name: AssistAI Test Fixtures
+Bundle-SymbolicName: com.github.gradusnikov.eclipse.plugin.assistai.testsupport
+Bundle-Version: 1.0.7.qualifier
+Bundle-Vendor: Wojciech Gradkowski
+Bundle-RequiredExecutionEnvironment: JavaSE-21
+Automatic-Module-Name: assistai.testsupport
+Require-Bundle: org.eclipse.core.runtime,
+ org.eclipse.core.resources,
+ org.eclipse.team.core,
+ org.eclipse.swt,
+ junit-jupiter-api,
+ com.github.gradusnikov.eclipse.plugin.assistai.mcp
+Export-Package: com.github.gradusnikov.eclipse.assistai.testsupport

@@ -9,6 +9,12 @@
     <category name="assistai"/>
   </feature>
 
+  <feature url="features/com.github.gradusnikov.eclipse.assistai.mcp_1.0.7.qualifier.jar"
+           id="com.github.gradusnikov.eclipse.assistai.mcp"
+           version="0.0.0">
+    <category name="assistai"/>
+  </feature>
+
   <!-- Third-party bundles required by AssistAI but not part of the Eclipse
        release train. Listed here so the p2 repository build includes them
        and users can install them from this site if not already present.

@@ -22,7 +22,7 @@ import org.eclipse.ui.IWorkbenchWindow;
 import org.eclipse.ui.handlers.HandlerUtil;
 import org.eclipse.ui.texteditor.ITextEditor;
 
-import com.github.gradusnikov.eclipse.assistai.Activator;
+import com.github.gradusnikov.eclipse.assistai.chat.ChatPlugin;
 import com.github.gradusnikov.eclipse.assistai.chat.ChatMessage;
 import com.github.gradusnikov.eclipse.assistai.chat.Conversation;
 import com.github.gradusnikov.eclipse.assistai.prompt.ChatMessageFactory;
@@ -54,7 +54,7 @@ public class AICompletionHandler extends AbstractHandler {
     
     public AICompletionHandler()
     {
-        Activator activator = Activator.getDefault();
+        ChatPlugin activator = ChatPlugin.getDefault();
         this.logger = activator.getLog();
         this.streamingClient = activator.make(StreamingCompletionClient.class);
         this.chatMessageFactory = activator.make(ChatMessageFactory.class);
@@ -84,7 +84,7 @@ public class AICompletionHandler extends AbstractHandler {
         
         
         try {
-            Activator activator = Activator.getDefault();
+            ChatPlugin activator = ChatPlugin.getDefault();
             CompletionConfiguration configuration = activator.make(CompletionConfiguration.class);
             
             // Check if completion is enabled
@@ -262,7 +262,7 @@ public class AICompletionHandler extends AbstractHandler {
                 return viewer.getTextWidget().getCaretOffset();
             }
         } catch (Exception e) {
-            Activator.getDefault().getLog().warn("Failed to get caret offset: " + e.getMessage());
+            ChatPlugin.getDefault().getLog().warn("Failed to get caret offset: " + e.getMessage());
         }
         return 0;
     }

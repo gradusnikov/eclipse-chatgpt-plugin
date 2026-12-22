@@ -8,7 +8,7 @@ import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 
-import com.github.gradusnikov.eclipse.assistai.models.ToolResponseFormat;
+import com.github.gradusnikov.eclipse.assistai.mcp.ToolResponseFormat;
 
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
 

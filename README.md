@@ -4,7 +4,7 @@
 
 AssistAI is an Eclipse IDE plugin that exposes your entire development environment as an **MCP (Model Context Protocol) server**. External AI agents -- Claude Code, OpenAI Codex, Claude Desktop, or any MCP-compatible client -- can read, navigate, edit, build, test, run, and debug your Java projects directly through Eclipse, preserving workspace sync, local history, and incremental compilation.
 
-AssistAI also includes a built-in LLM chat view for quick inline interactions with any supported model.
+The optional AssistAI chat plug-in adds a chat view and code completion. It uses the same Eclipse tools through an in-memory connection, even when HTTP is disabled.
 
 ## Why MCP through Eclipse?
 
@@ -361,16 +361,26 @@ Tests that use Eclipse workspace, JDT, UI, platform, or OSGi runtime services mu
 Each MCP server can have individual tools enabled or disabled to reduce token overhead or exclude irrelevant tools.
 
 1. Navigate to *Window > Preferences > Assist AI > MCP Servers*
-2. Select a server (works for both built-in and user-defined)
+2. Select a server
 3. In the **Tools** section, uncheck tools you want to exclude
 
-Changes take effect immediately -- both the internal MCP client and the HTTP server restart automatically. Excluded tools won't appear in `tools/list` responses.
+Changes are stored at once, and the servers restart by themselves a moment later. Excluded tools won't appear in `tools/list` responses.
+
+### Tool Result Format
+
+*Tool Results* under *Window > Preferences > Assist AI > HTTP MCP Server* decides what external agents receive from tools that have a structured result:
+
+- **Plain** (default) -- text, and the same data as `structuredContent`
+- **JSON** -- `structuredContent` without the text
+- **Both** -- the same results as Plain, and `tools/list` also advertises an output schema for them
+
+Tools that only return text or images do so with every setting. The chat uses the setting of its model instead, which decides whether the text, the JSON, or both enter the conversation.
 
 ### Adding External MCP Servers
 
-AssistAI is also an MCP *client* -- you can connect external MCP servers (stdio-based) and use their tools through any of the supported LLMs.
+AssistAI's chat is also an MCP *client* -- you can connect external MCP servers (stdio-based) and use their tools through any of the supported LLMs. External agents do not see these servers.
 
-1. Open *Window > Preferences > Assist AI > MCP Servers* and click **Add**
+1. Open *Window > Preferences > Assist AI > External MCP Servers* and click **Add**
 2. Configure the server:
    ```
    Name: server-filesystem
@@ -550,11 +560,13 @@ Drag the button below into your running Eclipse workspace:
 
 1. In Eclipse, open *Help > Install New Software*
 2. Click *Add*, enter `AssistAI` as Name and `https://gradusnikov.github.io/eclipse-chatgpt-plugin/` as Location
-3. Select "Assist AI" from the plugin list and proceed through the wizard
+3. Select **AssistAI MCP Server** for the server alone, or **Assist AI** for the server and chat together. Proceed through the wizard.
 4. Accept certificate warnings (self-signed plugin)
+
+Existing Assist AI installations keep both plug-ins on upgrade. The server imports its previous settings once, including the HTTP token, server list, file access rules and memory file. Chat preferences and history stay in the original workspace location.
 
 ### Initial Setup
 
 1. Open *Window > Preferences > Assist AI*
-2. Configure your models in *Preferences > Assist AI > Models*
+2. If you installed chat, configure your models in *Preferences > Assist AI > Models*
 3. To use with external agents, enable the HTTP MCP Server (see above)

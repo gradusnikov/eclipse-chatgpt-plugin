@@ -65,13 +65,13 @@ import org.eclipse.ui.PlatformUI;
 
 import com.github.gradusnikov.eclipse.assistai.chat.Attachment;
 import com.github.gradusnikov.eclipse.assistai.chat.Attachment.UiVisitor;
+import com.github.gradusnikov.eclipse.assistai.chat.tools.AssistaiSharedFiles;
+import com.github.gradusnikov.eclipse.assistai.chat.tools.AssistaiSharedFonts;
+import com.github.gradusnikov.eclipse.assistai.chat.tools.AssistaiSharedImages;
 import com.github.gradusnikov.eclipse.assistai.chat.ChatMessage;
 import com.github.gradusnikov.eclipse.assistai.models.ModelApiDescriptor;
 import com.github.gradusnikov.eclipse.assistai.prompt.ChatMessageUtilities;
 import com.github.gradusnikov.eclipse.assistai.prompt.MarkdownParser;
-import com.github.gradusnikov.eclipse.assistai.tools.AssistaiSharedFiles;
-import com.github.gradusnikov.eclipse.assistai.tools.AssistaiSharedFonts;
-import com.github.gradusnikov.eclipse.assistai.tools.AssistaiSharedImages;
 import com.github.gradusnikov.eclipse.assistai.view.dnd.DropManager;
 
 import jakarta.annotation.PostConstruct;

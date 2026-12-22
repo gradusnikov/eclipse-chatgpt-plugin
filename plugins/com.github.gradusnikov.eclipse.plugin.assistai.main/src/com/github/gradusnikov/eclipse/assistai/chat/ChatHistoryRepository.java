@@ -21,7 +21,6 @@ import org.eclipse.e4.core.di.annotations.Creatable;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
-import com.github.gradusnikov.eclipse.assistai.Activator;
 
 import jakarta.annotation.PostConstruct;
 import jakarta.inject.Inject;
@@ -66,7 +65,7 @@ public class ChatHistoryRepository
     {
         try
         {
-            IPath statePath = Activator.getDefault().getStateLocation();
+            IPath statePath = ChatPlugin.getDefault().getStateLocation();
             historyDir = statePath.toFile().toPath().resolve( HISTORY_DIR );
             Files.createDirectories( historyDir );
         }

@@ -1,6 +1,6 @@
 package com.github.gradusnikov.eclipse.assistai.view;
 
-import static com.github.gradusnikov.eclipse.assistai.tools.ImageUtilities.createPreview;
+import static com.github.gradusnikov.eclipse.assistai.chat.tools.ImageUtilities.createPreview;
 
 import java.io.ByteArrayInputStream;
 import java.io.File;
@@ -50,7 +50,7 @@ import org.eclipse.ui.IWorkbenchWindow;
 import org.eclipse.ui.PlatformUI;
 import org.eclipse.ui.dialogs.WizardNewFileCreationPage;
 
-import com.github.gradusnikov.eclipse.assistai.Activator;
+import com.github.gradusnikov.eclipse.assistai.chat.ChatPlugin;
 import com.github.gradusnikov.eclipse.assistai.chat.Attachment;
 import com.github.gradusnikov.eclipse.assistai.chat.Attachment.FileContentAttachment;
 import com.github.gradusnikov.eclipse.assistai.chat.ChatHistoryRepository;
@@ -60,6 +60,7 @@ import com.github.gradusnikov.eclipse.assistai.chat.ChatMessage;
 import com.github.gradusnikov.eclipse.assistai.chat.Conversation;
 import com.github.gradusnikov.eclipse.assistai.jobs.AssistAIJobConstants;
 import com.github.gradusnikov.eclipse.assistai.jobs.SendConversationJob;
+import com.github.gradusnikov.eclipse.assistai.mcp.services.ApplyPatchWizardHelper;
 import com.github.gradusnikov.eclipse.assistai.mcp.services.CodeEditingService;
 import com.github.gradusnikov.eclipse.assistai.models.ModelApiDescriptorRepository;
 import com.github.gradusnikov.eclipse.assistai.network.subscribers.AppendMessageToViewSubscriber;
@@ -135,7 +136,7 @@ public class ChatViewPresenter implements IResourceCacheListener
     @PostConstruct
     public void init()
     {
-        preferences = Activator.getDefault().getPreferenceStore();
+        preferences = ChatPlugin.getDefault().getPreferenceStore();
         appendMessageToViewSubscriber.setPresenter( this );
         resourceCache.addCacheListener( this );
         initializeAvailableModels();

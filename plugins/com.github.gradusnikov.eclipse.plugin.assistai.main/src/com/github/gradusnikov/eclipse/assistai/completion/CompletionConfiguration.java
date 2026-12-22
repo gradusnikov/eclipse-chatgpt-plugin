@@ -5,7 +5,7 @@ import java.time.Duration;
 import org.eclipse.e4.core.di.annotations.Creatable;
 import org.eclipse.jface.preference.IPreferenceStore;
 
-import com.github.gradusnikov.eclipse.assistai.Activator;
+import com.github.gradusnikov.eclipse.assistai.chat.ChatPlugin;
 import com.github.gradusnikov.eclipse.assistai.preferences.PreferenceConstants;
 
 import jakarta.inject.Singleton;
@@ -21,7 +21,7 @@ public class CompletionConfiguration {
     private IPreferenceStore preferenceStore;
     
     public CompletionConfiguration() {
-        this.preferenceStore = Activator.getDefault().getPreferenceStore();
+        this.preferenceStore = ChatPlugin.getDefault().getPreferenceStore();
     }
     
     /**

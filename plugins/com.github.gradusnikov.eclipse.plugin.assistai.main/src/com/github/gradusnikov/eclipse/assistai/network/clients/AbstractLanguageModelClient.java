@@ -8,7 +8,7 @@ import org.eclipse.core.runtime.ILog;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.gradusnikov.eclipse.assistai.chat.ConversationContext;
-import com.github.gradusnikov.eclipse.assistai.mcp.local.InMemoryMcpClientRetistry;
+import com.github.gradusnikov.eclipse.assistai.chat.mcp.InMemoryMcpClientRetistry;
 import com.github.gradusnikov.eclipse.assistai.models.ModelApiDescriptor;
 import com.github.gradusnikov.eclipse.assistai.prompt.PromptRepository;
 import com.github.gradusnikov.eclipse.assistai.resources.ResourceCache;
@@ -67,11 +67,10 @@ public abstract class AbstractLanguageModelClient implements LanguageModelClient
     public Map<String, Tool> listAvailableTools()
     {
         Map<String, Tool> result = new LinkedHashMap<>();
-        for (var client : mcpClientRegistry.listEnabledClients().entrySet())
+        for (var client : mcpClientRegistry.listTools().entrySet())
         {
             var clientName = client.getKey();
-            var tools  = client.getValue().listTools().tools();
-            for ( var tool : tools )
+            for ( var tool : client.getValue() )
             {
                 // tool name
                 var toolName = toToolName( clientName, tool );
