@@ -136,15 +136,19 @@ public class EclipseGitMcpServer
 
     @Tool(name = "gitAdd", description = "Stages files for the next commit. Paths are relative to the Eclipse project - the filePath "
             + "gitStatus reports - and may be comma-separated; '.' stages every change under the project (new, modified and deleted files). "
+            + "With repoRelative='true' the entries are relative to the repository root instead, and '.' stages the whole repository, so "
+            + "repository-root files outside every Eclipse project can be staged too; absolute paths and '..' are rejected either way. "
             + "Reports the files whose index entry actually changed, each naming its Eclipse projectName and project-relative filePath "
-            + "as well as the repository-relative repoPath. A pattern that matches no changed file is totalFiles=0 with an empty list - "
+            + "as well as the repository-relative repoPath; a file outside every mapped project has projectName=null and filePath=null. "
+            + "A pattern that matches no changed file is totalFiles=0 with an empty list - "
             + "Git does not fail on it, so check the count rather than assuming the pattern matched.", type = "object",
             outputType = GitStageResponse.class)
     public GitStageResponse gitAdd(
             @ToolParam(name = "projectName", description = "The Eclipse project name", required = true) String projectName,
-            @ToolParam(name = "filePattern", description = "Comma-separated files or folders relative to the Eclipse project (e.g. 'src/com/example/MyClass.java'), or '.' for the whole project", required = true) String filePattern)
+            @ToolParam(name = "filePattern", description = "Comma-separated files or folders relative to the Eclipse project (e.g. 'src/com/example/MyClass.java'), or '.' for the whole project; with repoRelative='true' they are relative to the repository root instead, and '.' covers the whole repository", required = true) String filePattern,
+            @ToolParam(name = "repoRelative", type = "boolean", description = "If true, filePattern entries are relative to the repository root instead of the named project. Default: false", required = false) String repoRelative)
     {
-        return gitService.addFiles(projectName, filePattern);
+        return gitService.addFiles(projectName, filePattern, flag(repoRelative));
     }
 
     @Tool(name = "gitReset", description = "Unstages files from the index (equivalent to 'git reset HEAD <file>'). Does not modify the working tree. "

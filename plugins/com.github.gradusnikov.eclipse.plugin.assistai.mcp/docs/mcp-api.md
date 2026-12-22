@@ -474,12 +474,13 @@ Restores a file to a specific Local History version. The current content becomes
 
 ### `gitAdd`
 
-Stages files for the next commit. Paths are relative to the Eclipse project - the filePath gitStatus reports - and may be comma-separated; '.' stages every change under the project (new, modified and deleted files). Reports the files whose index entry actually changed, each naming its Eclipse projectName and project-relative filePath as well as the repository-relative repoPath. A pattern that matches no changed file is totalFiles=0 with an empty list - Git does not fail on it, so check the count rather than assuming the pattern matched.
+Stages files for the next commit. Paths are relative to the Eclipse project - the filePath gitStatus reports - and may be comma-separated; '.' stages every change under the project (new, modified and deleted files). With repoRelative='true' the entries are relative to the repository root instead, and '.' stages the whole repository, so repository-root files outside every Eclipse project can be staged too; absolute paths and '..' are rejected either way. Reports the files whose index entry actually changed, each naming its Eclipse projectName and project-relative filePath as well as the repository-relative repoPath; a file outside every mapped project has projectName=null and filePath=null. A pattern that matches no changed file is totalFiles=0 with an empty list - Git does not fail on it, so check the count rather than assuming the pattern matched.
 
 | Parameter | Type | | Description |
 |---|---|---|---|
 | `projectName` | string | \* | The Eclipse project name |
-| `filePattern` | string | \* | Comma-separated files or folders relative to the Eclipse project (e.g. 'src/com/example/MyClass.java'), or '.' for the whole project |
+| `filePattern` | string | \* | Comma-separated files or folders relative to the Eclipse project (e.g. 'src/com/example/MyClass.java'), or '.' for the whole project; with repoRelative='true' they are relative to the repository root instead, and '.' covers the whole repository |
+| `repoRelative` | boolean |  | If true, filePattern entries are relative to the repository root instead of the named project. Default: false |
 
 **Returns** [`GitStageResponse`](#gitstageresponse)
 

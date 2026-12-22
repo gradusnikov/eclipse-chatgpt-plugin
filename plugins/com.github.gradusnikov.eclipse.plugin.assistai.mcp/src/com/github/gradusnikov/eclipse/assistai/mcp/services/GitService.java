@@ -411,12 +411,27 @@ public class GitService
      * after instead.
      * <p>
      * The pattern is project-relative, like every other path these tools take, and is
-     * translated to the repository-relative form Git needs by {@link #resolvePathspecs}.
+     * translated to the repository-relative form Git needs by {@link #resolvePathspecs(String, String)}.
      */
     public GitStageResponse addFiles(String projectName, String filePattern)
     {
+        return addFiles(projectName, filePattern, false);
+    }
+
+    /**
+     * Stages a pathspec, optionally relative to the repository root, and reports what
+     * the index actually gained.
+     * <p>
+     * With {@code repoRelative} true the entries are repository-relative like the
+     * pathspec {@code gitStagePatch} takes, so files at the repository root outside
+     * every Eclipse project can be staged; {@code "."} then covers the whole
+     * repository. {@code projectName} still selects the repository. With false this is
+     * the project-relative behaviour of {@link #addFiles(String, String)}.
+     */
+    public GitStageResponse addFiles(String projectName, String filePattern, boolean repoRelative)
+    {
         Repository repository = getRepository(projectName);
-        List<String> pathspecs = resolvePathspecs(projectName, filePattern);
+        List<String> pathspecs = resolvePathspecs(projectName, filePattern, repoRelative);
         ReentrantLock lock = getRepositoryLock(repository);
         lock.lock();
 
@@ -1284,9 +1299,15 @@ public class GitService
     // Pathspecs
     // -------------------------------------------------------------------------
 
+    private List<String> resolvePathspecs(String projectName, String filePattern)
+    {
+        return resolvePathspecs(projectName, filePattern, false);
+    }
+
     /**
      * Project-relative pathspecs, as every other tool takes them, translated to the
-     * repository-relative form Git needs.
+     * repository-relative form Git needs; or repository-relative pathspecs taken as
+     * they are when {@code repoRelative} is true.
      * <p>
      * {@code gitAdd} and {@code gitReset} used to hand the caller's pattern to JGit
      * untouched, which reads it from the repository root. For the common layout of
@@ -1294,12 +1315,13 @@ public class GitService
      * {@code plugins/x} therefore matched nothing - silently, since Git does not fail on
      * an unmatched pathspec - while {@code gitStatus} reported the very same file by that
      * project-relative path. Comma-separated entries are accepted, and an entry of
-     * {@code "."} means the project; the empty string in the result stands for the whole
-     * repository, which is what "." is for a project sitting at the repository root.
+     * {@code "."} means the project - or the whole repository when {@code repoRelative}
+     * is true; the empty string in the result stands for the whole repository, which is
+     * what "." is for a project sitting at the repository root.
      */
-    private List<String> resolvePathspecs(String projectName, String filePattern)
+    private List<String> resolvePathspecs(String projectName, String filePattern, boolean repoRelative)
     {
-        String prefix = projectPrefix(projectName);
+        String prefix = repoRelative ? "" : projectPrefix(projectName);
         List<String> pathspecs = new ArrayList<>();
         for (String raw : (filePattern == null ? "" : filePattern).split(","))
         {

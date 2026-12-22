@@ -2,6 +2,8 @@ package com.github.gradusnikov.eclipse.plugin.assistai.mcp.services;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.File;
@@ -47,6 +49,8 @@ import com.github.gradusnikov.eclipse.assistai.mcp.results.GitRemoteListResponse
 import com.github.gradusnikov.eclipse.assistai.mcp.results.GitResponsesPDETest;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.GitStageResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.GitStatusResponse;
+import com.github.gradusnikov.eclipse.assistai.mcp.results.GitStatusResponse.ChangeType;
+import com.github.gradusnikov.eclipse.assistai.mcp.results.GitStatusResponse.GitFileChange;
 import com.github.gradusnikov.eclipse.assistai.mcp.services.EditorService;
 import com.github.gradusnikov.eclipse.assistai.mcp.services.GitService;
 import com.github.gradusnikov.eclipse.assistai.tools.UISynchronizeCallable;
@@ -277,6 +281,91 @@ public class GitServiceRemoteAndLayoutPDETest
 
         GitDiffResponse wholeProject = service.getDiff( NESTED, false, ".", false );
         assertEquals( 1, wholeProject.totalFiles(), "'.' is the project, so the root README is not in it" );
+    }
+
+    // ---- repository-relative staging --------------------------------------
+
+    @Test
+    public void aRepositoryRootFileOutsideEveryProjectNeedsRepoRelativeToStage() throws Exception
+    {
+        writeRepo( "docs/root.md", "# Root docs\n" );
+        project.refreshLocal( IResource.DEPTH_INFINITE, monitor );
+
+        GitStageResponse projectRelative = service.addFiles( NESTED, "docs/root.md" );
+        assertEquals( 0, projectRelative.totalFiles(), projectRelative.summaryText() );
+
+        GitStageResponse staged = service.addFiles( NESTED, "docs/root.md", true );
+
+        assertEquals( 1, staged.totalFiles(), staged.summaryText() );
+        GitFileChange change = staged.files().get( 0 );
+        assertNull( change.projectName() );
+        assertNull( change.filePath() );
+        assertEquals( "docs/root.md", change.repoPath() );
+        assertEquals( ChangeType.ADDED, change.changeType() );
+    }
+
+    @Test
+    public void repoRelativeDotStagesTheWholeRepository() throws Exception
+    {
+        writeRepo( "docs/root.md", "# Root docs\n" );
+        writeRepo( "plugins/nested/inside.txt", "inside\n" );
+        project.refreshLocal( IResource.DEPTH_INFINITE, monitor );
+
+        GitStageResponse staged = service.addFiles( NESTED, ".", true );
+
+        assertEquals( 2, staged.totalFiles(), staged.summaryText() );
+        assertTrue( staged.files().stream().anyMatch( change -> "docs/root.md".equals( change.repoPath() )
+                && change.projectName() == null && change.filePath() == null ),
+                "the repository-root file is outside every project: " + staged.files() );
+        assertTrue( staged.files().stream().anyMatch( change -> "plugins/nested/inside.txt".equals( change.repoPath() )
+                && NESTED.equals( change.projectName() ) && "inside.txt".equals( change.filePath() ) ),
+                "the project file is still resolved to the project: " + staged.files() );
+    }
+
+    @Test
+    public void repoRelativeAcceptsARepositoryPathUnderTheProjectFolder() throws Exception
+    {
+        writeRepo( "plugins/nested/src/Nested.java", "public class Nested { int x; }\n" );
+        project.refreshLocal( IResource.DEPTH_INFINITE, monitor );
+
+        GitStageResponse staged = service.addFiles( NESTED, "plugins/nested/src/Nested.java", true );
+
+        assertEquals( 1, staged.totalFiles(), staged.summaryText() );
+        GitFileChange change = staged.files().get( 0 );
+        assertEquals( NESTED, change.projectName() );
+        assertEquals( "src/Nested.java", change.filePath() );
+        assertEquals( "plugins/nested/src/Nested.java", change.repoPath() );
+        assertEquals( ChangeType.MODIFIED, change.changeType() );
+    }
+
+    @Test
+    public void repoRelativeStillRejectsAbsoluteAndParentPaths()
+    {
+        String absolutePath = new File( "outside.txt" ).getAbsolutePath();
+        IllegalArgumentException absolute = assertThrows( IllegalArgumentException.class,
+                () -> service.addFiles( NESTED, absolutePath, true ) );
+        assertEquals( "Path must be relative to the Eclipse project: " + absolutePath, absolute.getMessage() );
+
+        assertThrows( IllegalArgumentException.class,
+                () -> service.addFiles( NESTED, "../outside.txt", true ) );
+        assertThrows( IllegalArgumentException.class,
+                () -> service.addFiles( NESTED, "..", true ) );
+    }
+
+    @Test
+    public void explicitFalseKeepsTheProjectRelativeBehaviour() throws Exception
+    {
+        writeRepo( "outside.txt", "outside\n" );
+        writeRepo( "plugins/nested/inside.txt", "inside\n" );
+        project.refreshLocal( IResource.DEPTH_INFINITE, monitor );
+
+        GitStageResponse staged = service.addFiles( NESTED, ".", false );
+
+        assertEquals( 1, staged.totalFiles(), staged.summaryText() );
+        assertEquals( "plugins/nested/inside.txt", staged.files().get( 0 ).repoPath() );
+        assertTrue( service.getStatus( NESTED ).untracked().stream()
+                .anyMatch( change -> "outside.txt".equals( change.repoPath() ) ),
+                "a file outside the project is left alone" );
     }
 
     // ---- remotes -----------------------------------------------------------
