@@ -144,7 +144,7 @@ public class HttpMcpServerPreferencesProvider
         preferenceStore.setToDefault( McpPreferenceConstants.ASSISTAI_MCP_EDITOR_KEEP_MAX );
         preferenceStore.setToDefault( McpPreferenceConstants.ASSISTAI_MCP_EDITOR_BRING_TO_FRONT );
         preferenceStore.setToDefault( McpPreferenceConstants.ASSISTAI_MCP_PROGRESS_VIEW_JOBS );
-        
+
         preferenceStore.setToDefault(McpPreferenceConstants.ASSISTAI_MCP_HTTP_HOSTNAME);
         preferenceStore.setToDefault(McpPreferenceConstants.ASSISTAI_MCP_HTTP_PORT);
         preferenceStore.setToDefault(McpPreferenceConstants.ASSISTAI_MCP_HTTP_AUTH_TOKEN);

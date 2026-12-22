@@ -25,7 +25,7 @@ public class McpPreferenceInitializer extends AbstractPreferenceInitializer
         McpServerRepository mcpServerRepository = Activator.getDefault().make( McpServerRepository.class );
 
         var descriptors = mcpServerRepository.listBuiltInServers();
-        
+
         String mcpServersJson = McpServerDescriptorUtilities.toJson( descriptors );
         store.setDefault(McpPreferenceConstants.ASSISTAI_DEFINED_MCP_SERVERS, mcpServersJson);
 

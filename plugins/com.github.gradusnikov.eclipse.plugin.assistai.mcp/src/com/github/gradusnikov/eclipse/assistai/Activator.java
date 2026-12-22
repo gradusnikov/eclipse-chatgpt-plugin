@@ -31,7 +31,7 @@ public class Activator extends AbstractUIPlugin
         super.stop( context );
     }
     
-    public static Activator getDefault() 
+    public static Activator getDefault()
     {
         return plugin;
     }

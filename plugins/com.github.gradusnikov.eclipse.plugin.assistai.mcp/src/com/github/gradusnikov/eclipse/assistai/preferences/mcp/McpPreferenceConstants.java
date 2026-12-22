@@ -7,7 +7,7 @@ public class McpPreferenceConstants
 {
     // MCP Server preferences
     public static final String ASSISTAI_DEFINED_MCP_SERVERS = "AssistAIDefinedMCPServers";
-    
+
     // MCP Http
     public static final String ASSISTAI_MCP_HTTP_HOSTNAME = "AssistAIMcpHttpHostname";
     public static final String ASSISTAI_MCP_HTTP_PORT = "AssistAIMcpHttpPort";
