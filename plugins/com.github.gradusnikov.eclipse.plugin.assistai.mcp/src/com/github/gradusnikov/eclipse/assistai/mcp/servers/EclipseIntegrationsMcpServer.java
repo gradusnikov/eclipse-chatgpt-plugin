@@ -14,6 +14,7 @@ import com.github.gradusnikov.eclipse.assistai.mcp.results.ConsoleOutputResponse
 import com.github.gradusnikov.eclipse.assistai.mcp.results.DeadCodeResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.FileListResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.ImportSuggestionsResponse;
+import com.github.gradusnikov.eclipse.assistai.mcp.results.JarExportResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.JavaDocResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.MarkdownOutlineResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.MavenBuildResponse;
@@ -49,6 +50,7 @@ import com.github.gradusnikov.eclipse.assistai.mcp.services.CodeEditingService;
 import com.github.gradusnikov.eclipse.assistai.mcp.services.CodeMetricsService;
 import com.github.gradusnikov.eclipse.assistai.mcp.services.ConsoleService;
 import com.github.gradusnikov.eclipse.assistai.mcp.services.EditorService;
+import com.github.gradusnikov.eclipse.assistai.mcp.services.JarExportService;
 import com.github.gradusnikov.eclipse.assistai.mcp.services.MarkdownService;
 import com.github.gradusnikov.eclipse.assistai.mcp.services.JavaDocService;
 import com.github.gradusnikov.eclipse.assistai.mcp.services.MavenService;
@@ -112,6 +114,9 @@ public class EclipseIntegrationsMcpServer
 
     @Inject
     private WorkspaceBuildService workspaceBuildService;
+
+    @Inject
+    private JarExportService    jarExportService;
 
     @Inject
     private OutlineService      outlineService;
@@ -718,6 +723,29 @@ public class EclipseIntegrationsMcpServer
             final String maxProblems )
     {
         return workspaceBuildService.cleanProjects( projectNames, refreshBeforeBuild, maxProblems );
+    }
+
+    @Tool( name = "exportJar", type = "object", outputType = JarExportResponse.class,
+            confirm = "Write the JAR for {projectNames} to {outputPath} (an existing file is replaced)?",
+            description = "Packages the compiled output folders of one or more open Java projects into one JAR file. "
+                    + "Each named project contributes every file under its Java output folder (IJavaProject.getOutputLocation(), normally bin/), "
+                    + "for example a library and its consumer project shipped together. Entries are written in sorted path order with forward slashes "
+                    + "under a synthesized minimal Manifest-Version: 1.0 manifest; a META-INF/MANIFEST.MF inside an output folder is replaced by it. "
+                    + "outputPath is an absolute file path outside the workspace projects; missing parent directories are created. "
+                    + "The JAR is written beside outputPath and moved into place, so an existing file is replaced only once the new archive is complete, "
+                    + "which overwritten reports. status is EXPORTED, or FAILED with no file written and a DiagnosticCode in diagnostics: "
+                    + "PROJECT_NOT_FOUND or RESOURCE_NOT_ACCESSIBLE for an unknown or closed project, RESOURCE_NOT_ACCESSIBLE for a project, output "
+                    + "or target excluded by .aiignore/.noai, RESOURCE_NOT_FOUND for a missing output folder or one with no packable files, "
+                    + "RESOURCE_ALREADY_EXISTS when two projects output the same entry, VALIDATION_ERROR for bad arguments or a target inside a "
+                    + "workspace project, and INTERNAL_ERROR when the archive cannot be written. sizeBytes is the JAR's size on disk and entryCount "
+                    + "its entry count, including the manifest." )
+    public JarExportResponse exportJar(
+            @ToolParam( name = "projectNames", description = "Comma-separated exact names of open Java projects whose output folders to package together (use listProjects to find them)", required = true )
+            final String projectNames,
+            @ToolParam( name = "outputPath", description = "Absolute path of the JAR file to write, outside the workspace projects. Missing parent directories are created and an existing file is replaced", required = true )
+            final String outputPath )
+    {
+        return jarExportService.exportJar( projectNames, outputPath );
     }
 
     @Tool( name = "runMavenBuild", longExecution = true, type = "object", outputType = MavenBuildResponse.class,
