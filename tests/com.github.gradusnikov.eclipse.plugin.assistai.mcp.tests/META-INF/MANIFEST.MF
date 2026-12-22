@@ -1,0 +1,27 @@
+Manifest-Version: 1.0
+Bundle-ManifestVersion: 2
+Bundle-Name: MCP Tests
+Bundle-SymbolicName: com.github.gradusnikov.eclipse.plugin.assistai.mcp.tests;singleton:=true
+Bundle-Version: 1.0.7.qualifier
+Fragment-Host: com.github.gradusnikov.eclipse.plugin.assistai.mcp
+Require-Bundle: com.github.gradusnikov.eclipse.plugin.assistai.testsupport,
+ junit-jupiter-api,
+ junit-platform-commons,
+ org.opentest4j,
+ org.eclipse.jdt.core,
+ org.eclipse.jdt.launching,
+ org.eclipse.pde.core,
+ org.eclipse.swt,
+ org.eclipse.team.core,
+ slf4j.api
+Automatic-Module-Name: com.github.gradusnikov.eclipse.plugin.assistai.mcp.tests
+Bundle-RequiredExecutionEnvironment: JavaSE-21
+Import-Package: io.modelcontextprotocol.client;version="[2.2.0,3.0.0)",
+ io.modelcontextprotocol.client.transport;version="[2.2.0,3.0.0)",
+ io.modelcontextprotocol.client.transport.customizer;version="[2.2.0,3.0.0)",
+ io.modelcontextprotocol.modern.client;version="[2.2.0,3.0.0)",
+ io.modelcontextprotocol.modern.client.transport;version="[2.2.0,3.0.0)",
+ reactor.core.scheduler;version="[3.9.0,4.0.0)",
+ reactor.util.context;version="[3.9.0,4.0.0)",
+ org.hamcrest;version="[3.0.0,4.0.0)",
+ org.jacoco.core.data;resolution:=optional

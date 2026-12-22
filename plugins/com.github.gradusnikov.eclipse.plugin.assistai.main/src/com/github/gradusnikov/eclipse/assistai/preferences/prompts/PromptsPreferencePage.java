@@ -15,7 +15,7 @@ import org.eclipse.swt.widgets.Text;
 import org.eclipse.ui.IWorkbench;
 import org.eclipse.ui.IWorkbenchPreferencePage;
 
-import com.github.gradusnikov.eclipse.assistai.Activator;
+import com.github.gradusnikov.eclipse.assistai.chat.ChatPlugin;
 
 public class PromptsPreferencePage extends PreferencePage implements IWorkbenchPreferencePage
 {
@@ -25,9 +25,9 @@ public class PromptsPreferencePage extends PreferencePage implements IWorkbenchP
     
     public PromptsPreferencePage()
     {
-        setPreferenceStore(Activator.getDefault().getPreferenceStore());
+        setPreferenceStore(ChatPlugin.getDefault().getPreferenceStore());
         setDescription("Prompts");
-        preferencePresenter = Activator.getDefault().getPromptsPreferencePresenter();
+        preferencePresenter = ChatPlugin.getDefault().getPromptsPreferencePresenter();
     }
     
     @Override

@@ -11,8 +11,12 @@
 
   <modules>
     <module>releng/com.github.gradusnikov.eclipse.assistai.target</module>
+    <module>plugins/com.github.gradusnikov.eclipse.plugin.assistai.mcp</module>
     <module>plugins/com.github.gradusnikov.eclipse.plugin.assistai.main</module>
+    <module>features/com.github.gradusnikov.eclipse.feature.assistai.mcp</module>
     <module>features/com.github.gradusnikov.eclipse.feature.assistai</module>
+    <module>tests/com.github.gradusnikov.eclipse.plugin.assistai.testsupport</module>
+    <module>tests/com.github.gradusnikov.eclipse.plugin.assistai.mcp.tests</module>
     <module>tests/com.github.gradusnikov.eclipse.plugin.assistai.main.tests</module>
     <module>releng/com.github.gradusnikov.eclipse.assistai.repository</module>
   </modules>

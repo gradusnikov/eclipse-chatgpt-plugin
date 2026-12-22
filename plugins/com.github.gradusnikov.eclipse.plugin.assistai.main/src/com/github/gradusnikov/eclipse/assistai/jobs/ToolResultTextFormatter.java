@@ -6,7 +6,7 @@ import java.util.Map;
 import java.util.Optional;
 
 import com.github.gradusnikov.eclipse.assistai.mcp.McpJson;
-import com.github.gradusnikov.eclipse.assistai.models.ToolResponseFormat;
+import com.github.gradusnikov.eclipse.assistai.mcp.ToolResponseFormat;
 
 import io.modelcontextprotocol.spec.McpSchema;
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;

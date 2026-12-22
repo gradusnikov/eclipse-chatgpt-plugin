@@ -3,6 +3,8 @@ package com.github.gradusnikov.eclipse.assistai.models;
 import java.time.Duration;
 import java.util.Optional;
 
+import com.github.gradusnikov.eclipse.assistai.mcp.ToolResponseFormat;
+
 /**
  * 
  */

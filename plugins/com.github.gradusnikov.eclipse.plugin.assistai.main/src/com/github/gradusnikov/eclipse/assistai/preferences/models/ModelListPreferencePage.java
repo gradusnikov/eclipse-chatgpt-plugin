@@ -39,10 +39,10 @@ import org.eclipse.ui.IWorkbenchPreferencePage;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.github.gradusnikov.eclipse.assistai.Activator;
+import com.github.gradusnikov.eclipse.assistai.chat.ChatPlugin;
+import com.github.gradusnikov.eclipse.assistai.mcp.ToolResponseFormat;
 import com.github.gradusnikov.eclipse.assistai.models.ModelApiDescriptor;
 import com.github.gradusnikov.eclipse.assistai.network.clients.LanguageModelHttp;
-import com.github.gradusnikov.eclipse.assistai.models.ToolResponseFormat;
 
 
 public class ModelListPreferencePage extends PreferencePage implements IWorkbenchPreferencePage
@@ -84,7 +84,7 @@ public class ModelListPreferencePage extends PreferencePage implements IWorkbenc
     @Override
     public void init( IWorkbench workbench )
     {
-        presenter = Activator.getDefault().getModelsPreferencePresenter();
+        presenter = ChatPlugin.getDefault().getModelsPreferencePresenter();
         
         // workaroud to get UISynchronize as PreferencePage does not seem to
         // be handled by the eclipse context

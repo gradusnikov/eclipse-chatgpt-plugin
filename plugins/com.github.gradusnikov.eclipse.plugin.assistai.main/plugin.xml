@@ -12,42 +12,31 @@
    </extension>
    <extension
          point="org.eclipse.ui.preferencePages">
-      
+      <!-- Chat -->
       <page
-            class="com.github.gradusnikov.eclipse.assistai.preferences.models.ModelPreferencePage"
-            id="com.github.gradusnikov.eclipse.assistai.preferences.OpenAIPreferencePage"
-            name="AssistAI">
-      </page>
-        <page
-            id="com.github.gradusnikov.eclipse.assistai.preferences.PromptsPreferencePage"
-            name="Prompts"
+            id="com.github.gradusnikov.eclipse.assistai.preferences.ChatPreferencePage"
+            name="Chat"
             category="com.github.gradusnikov.eclipse.assistai.preferences.OpenAIPreferencePage"
-            class="com.github.gradusnikov.eclipse.assistai.preferences.prompts.PromptsPreferencePage">
-        </page>      
-        <page
+            class="com.github.gradusnikov.eclipse.assistai.preferences.models.ModelPreferencePage">
+      </page>
+      <page
             id="com.github.gradusnikov.eclipse.assistai.preferences.ModelListPreferencePage"
             name="Models"
             category="com.github.gradusnikov.eclipse.assistai.preferences.OpenAIPreferencePage"
             class="com.github.gradusnikov.eclipse.assistai.preferences.models.ModelListPreferencePage">
-        </page>
-        <page
-            id="com.github.gradusnikov.eclipse.assistai.preferences.McpServerPreferencePage"
-            name="MCP Servers"
+      </page>
+      <page
+            id="com.github.gradusnikov.eclipse.assistai.preferences.PromptsPreferencePage"
+            name="Prompts"
             category="com.github.gradusnikov.eclipse.assistai.preferences.OpenAIPreferencePage"
-            class="com.github.gradusnikov.eclipse.assistai.preferences.mcp.McpServerPreferencePage">
-        </page>
-        <page
-            id="com.github.gradusnikov.eclipse.assistai.preferences.McpHttpServerPreferencePage"
-            name="HTTP MCP Server"
+            class="com.github.gradusnikov.eclipse.assistai.preferences.prompts.PromptsPreferencePage">
+      </page>
+      <page
+            id="com.github.gradusnikov.eclipse.assistai.preferences.ExternalMcpServersPage"
+            name="External MCP Servers"
             category="com.github.gradusnikov.eclipse.assistai.preferences.OpenAIPreferencePage"
-            class="com.github.gradusnikov.eclipse.assistai.preferences.mcp.McpHttpServerPreferencePage">
-        </page>
-        <page
-            id="com.github.gradusnikov.eclipse.assistai.preferences.AiAccessPreferencePage"
-            name="File Access"
-            category="com.github.gradusnikov.eclipse.assistai.preferences.OpenAIPreferencePage"
-            class="com.github.gradusnikov.eclipse.assistai.preferences.AiAccessPreferencePage">
-        </page>
+            class="com.github.gradusnikov.eclipse.assistai.chat.mcp.ExternalMcpServersPage">
+      </page>
    </extension>
    <extension
          point="org.eclipse.core.runtime.preferences">
@@ -55,10 +44,6 @@
             class="com.github.gradusnikov.eclipse.assistai.preferences.PreferenceInitializer">
       </initializer>
    </extension>
-   <extension point="org.eclipse.ui.startup">
-       <startup class="com.github.gradusnikov.eclipse.assistai.PluginStartup"/>
-   </extension>
-   
    <!-- 
    AI Code Completion is available via Alt+/ hotkey only.
    We intentionally don't register with javaCompletionProposalComputer to avoid
@@ -100,16 +85,6 @@
             schemeId="org.eclipse.ui.defaultAcceleratorConfiguration"
             sequence="Ctrl+Alt+A">
       </key>
-   </extension>
-
-   <extension point="org.eclipse.debug.core.launchConfigurationTypes">
-      <launchConfigurationType
-            delegate="com.github.gradusnikov.eclipse.assistai.mcp.services.SelectedJUnitPluginLaunchDelegate"
-            id="com.github.gradusnikov.eclipse.assistai.selectedJUnitPluginTests"
-            modes="run,debug"
-            name="AssistAI Selected JUnit Plug-in Tests"
-            public="false">
-      </launchConfigurationType>
    </extension>
 
 </plugin>

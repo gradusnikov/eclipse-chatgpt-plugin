@@ -1,37 +1,22 @@
 # AssistAI - Eclipse IDE Plugin
 
 ## Project Overview
-AssistAI is an Eclipse IDE plugin that integrates LLM assistants (OpenAI, Anthropic, Gemini, Grok, DeepSeek, Groq) into the development environment. It also functions as an MCP Server, exposing Eclipse IDE tools via HTTP for external clients like Claude Code and Claude Desktop.
+AssistAI consists of two Eclipse PDE plug-ins built with Java 21. The chat requires the MCP server. The server also runs independently.
 
 ## Project Structure
-- `plugins/com.github.gradusnikov.eclipse.plugin.assistai.main/` — main plugin (Java 21, Eclipse PDE)
-  - `src/com/github/gradusnikov/eclipse/assistai/` — source root
-    - `chat/` — chat session management
-    - `commands/` — Eclipse command handlers
-    - `completion/` — code completion integration
-    - `handlers/` — event and request handlers
-    - `jobs/` — Eclipse background jobs
-    - `mcp/` — MCP (Model Context Protocol) implementation
-      - `annotations/` — `@McpServer`, `@Tool`, `@ToolParam` annotations
-      - `http/` — HTTP server infrastructure (auth, registry, preferences)
-      - `local/` — in-memory MCP transport
-      - `servers/` — MCP server endpoint classes (`@McpServer` annotated)
-      - `services/` — service classes with business logic for MCP tools
-    - `models/` — data models
-    - `network/clients/` — API connector clients (OpenAI, OpenAI Responses, Anthropic, Gemini, Grok, DeepSeek, Groq)
-    - `preferences/` — preference pages and initializers
-    - `prompt/` — prompt templates and management
-    - `resources/` — resource caching
-    - `services/` — top-level services (separate from MCP services)
-    - `tools/` — utility classes
-    - `view/` — UI views and editors
-- `tests/com.github.gradusnikov.eclipse.plugin.assistai.main.tests/` — test project
+
+Both projects use `src/com/github/gradusnikov/eclipse/assistai/` as their Java package root.
+
+- `plugins/com.github.gradusnikov.eclipse.plugin.assistai.mcp/` owns `Activator`, `PluginStartup`, `mcp/`, `preferences/mcp/`, `resources/`, `services/` and `tools/`. It packages Tomcat and the MCP skills.
+- `plugins/com.github.gradusnikov.eclipse.plugin.assistai.main/` owns `chat/` (including `ChatPlugin` and the in-memory MCP clients), `commands/`, `completion/`, `handlers/`, `jobs/`, `models/`, `network/`, the chat preferences, `prompt/` and `view/`. The E4 fragment, prompts, fonts, icons, CSS and JavaScript belong here.
+- The Assist AI feature includes the MCP Server feature. Both are published by the Tycho repository project.
+- Each plug-in has its own test fragment under `tests/`. Both fragments use the test-only bundle `com.github.gradusnikov.eclipse.plugin.assistai.testsupport`, which is excluded from the installable features.
 
 ## MCP Tools Available
 This project exposes Eclipse IDE capabilities as MCP tools. When working on code in Eclipse projects, prefer using these MCP tools over direct file edits.
 
 The full reference — every tool, its parameters and the shape of what it returns — is
-`plugins/com.github.gradusnikov.eclipse.plugin.assistai.main/docs/mcp-api.md`. It is
+`plugins/com.github.gradusnikov.eclipse.plugin.assistai.mcp/docs/mcp-api.md`. It is
 generated from the annotations by `tools/generate-mcp-api.sh`; do not edit it by hand,
 and note that `McpApiDocPDETest` fails if it drifts from the code.
 
@@ -50,6 +35,7 @@ The servers:
 - **time** — time zone conversion and current time
 
 ## Key Conventions
+- Keep all dependencies pointing from chat to MCP. Run `McpBundlePDETest` in the server-only runtime and `PluginBoundaryPDETest` with both plug-ins.
 - Use `eclipse-coder__applyPatch` for multi-hunk edits (more reliable than replaceString)
 - Use `eclipse-coder__replaceString` for single targeted replacements
 - Always check `eclipse-ide__getCompilationErrors` after code changes
@@ -59,14 +45,14 @@ The servers:
 
 ## Testing
 
-Test project: `com.github.gradusnikov.eclipse.plugin.assistai.main.tests`
+Use `com.github.gradusnikov.eclipse.plugin.assistai.mcp.tests` for server tests and `com.github.gradusnikov.eclipse.plugin.assistai.main.tests` for chat and integration tests. Run PDE tests off the UI thread, as in the Tycho configuration.
 
 ### Plain JUnit (run with `runJUnitTests` on eclipse-ide)
 
 - `com.github.gradusnikov.eclipse.assistai.chat.ConversationContextTest`
-- `com.github.gradusnikov.eclipse.assistai.preferences.PreferenceInitializerAuthTokenTest`
-- `com.github.gradusnikov.eclipse.assistai.tools.ContentTypeDetectorTest`
-- `com.github.gradusnikov.eclipse.plugin.assistai.main.HtmlToMarkdownConverterTest`
+- `com.github.gradusnikov.eclipse.assistai.preferences.mcp.McpPreferenceInitializerAuthTokenTest`
+- `com.github.gradusnikov.eclipse.assistai.chat.tools.ContentTypeDetectorTest`
+- `com.github.gradusnikov.eclipse.plugin.assistai.mcp.HtmlToMarkdownConverterTest`
 - `com.github.gradusnikov.eclipse.plugin.assistai.mcp.operations.OperationOutputBufferTest`
 - `com.github.gradusnikov.eclipse.plugin.assistai.mcp.servers.TimeMcpServerTest`
 - `com.github.gradusnikov.eclipse.plugin.assistai.mcp.transport.SdkHttpStreamingTest`
@@ -85,7 +71,7 @@ Any test that uses Eclipse workspace, JDT, UI, platform, or OSGi runtime service
 When you add, rename, or remove a `@Tool` method in any `@McpServer` class, the generated
 API reference must be updated:
 
-1. Edit `docs/mcp-api.md` in the main plugin:
+1. Edit `docs/mcp-api.md` in the MCP plug-in:
    - Update the tool count in the **Servers** table for the affected server.
    - Add/remove/update the tool entry in the server's section (tools are alphabetically sorted).
    - Each entry has: heading (`### \`toolName\``), description, parameter table (if any), and `**Returns**` line.

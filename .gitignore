@@ -10,3 +10,4 @@ bin/
 /.opencode/
 # m2e rewrites this one on every project update; Maven > Update Project recreates it
 /tests/com.github.gradusnikov.eclipse.plugin.assistai.main.tests/.classpath
+/tests/com.github.gradusnikov.eclipse.plugin.assistai.mcp.tests/.classpath

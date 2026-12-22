@@ -4,6 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import org.junit.jupiter.api.Test;
 
+import com.github.gradusnikov.eclipse.assistai.mcp.ToolResponseFormat;
+
 public class ModelApiDescriptorRepositoryPDETest
 {
     @Test
