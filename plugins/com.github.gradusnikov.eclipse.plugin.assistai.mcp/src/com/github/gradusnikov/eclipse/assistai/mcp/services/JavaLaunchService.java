@@ -23,6 +23,7 @@ import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.debug.core.DebugEvent;
 import org.eclipse.debug.core.DebugException;
 import org.eclipse.debug.core.DebugPlugin;
+import org.eclipse.debug.core.IBreakpointManager;
 import org.eclipse.debug.core.IDebugEventSetListener;
 import org.eclipse.debug.core.ILaunch;
 import org.eclipse.debug.core.ILaunchConfiguration;
@@ -45,12 +46,17 @@ import org.eclipse.jdt.core.ICompilationUnit;
 import org.eclipse.jdt.core.IJavaProject;
 import org.eclipse.jdt.core.IType;
 import org.eclipse.jdt.core.JavaCore;
+import org.eclipse.jdt.debug.core.IJavaBreakpoint;
+import org.eclipse.jdt.debug.core.IJavaClassPrepareBreakpoint;
 import org.eclipse.jdt.debug.core.IJavaDebugTarget;
+import org.eclipse.jdt.debug.core.IJavaExceptionBreakpoint;
 import org.eclipse.jdt.debug.core.IJavaHotCodeReplaceListener;
 import org.eclipse.jdt.debug.core.IJavaLineBreakpoint;
+import org.eclipse.jdt.debug.core.IJavaMethodBreakpoint;
 import org.eclipse.jdt.debug.core.IJavaStackFrame;
 import org.eclipse.jdt.debug.core.IJavaThread;
 import org.eclipse.jdt.debug.core.IJavaValue;
+import org.eclipse.jdt.debug.core.IJavaWatchpoint;
 import org.eclipse.jdt.debug.core.JDIDebugModel;
 import org.eclipse.jdt.debug.eval.EvaluationManager;
 import org.eclipse.jdt.debug.eval.IAstEvaluationEngine;
@@ -66,6 +72,7 @@ import com.github.gradusnikov.eclipse.assistai.mcp.results.EvaluationResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.HotCodeReplaceResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.LaunchConfigurationsResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.LaunchResponse;
+import com.github.gradusnikov.eclipse.assistai.mcp.results.SkipAllBreakpointsResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.StackTraceResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.StepResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.StopApplicationResponse;
@@ -695,7 +702,8 @@ public class JavaLaunchService
             IJavaLineBreakpoint created = JDIDebugModel.createLineBreakpoint(
                     project, typeName, lineNumber, -1, -1, 0, true, null);
 
-            return BreakpointResponse.set( projectName, typeName, lineNumber, describeBreakpoint( created ) );
+            return BreakpointResponse.set( projectName, typeName, lineNumber, describeBreakpoint( created ) )
+                    .withSkipAllBreakpoints( skipAllBreakpoints() );
         }
         catch (CoreException e)
         {
@@ -811,13 +819,78 @@ public class JavaLaunchService
     public BreakpointsResponse listBreakpoints()
     {
         var breakpoints = new ArrayList<BreakpointsResponse.BreakpointInfo>();
+        IBreakpointManager manager = DebugPlugin.getDefault().getBreakpointManager();
 
-        for ( IBreakpoint breakpoint : DebugPlugin.getDefault().getBreakpointManager().getBreakpoints() )
+        for ( IBreakpoint breakpoint : manager.getBreakpoints() )
         {
             breakpoints.add( describeBreakpoint( breakpoint ) );
         }
 
-        return BreakpointsResponse.of( breakpoints );
+        // The manager's own switch is the toolbar's "Skip All Breakpoints".
+        return BreakpointsResponse.of( breakpoints, !manager.isEnabled() );
+    }
+
+    /** Whether Eclipse's Skip All Breakpoints switch is on, so no breakpoint suspends. */
+    private static boolean skipAllBreakpoints()
+    {
+        return !DebugPlugin.getDefault().getBreakpointManager().isEnabled();
+    }
+
+    /**
+     * Turns Eclipse's Skip All Breakpoints switch on or off - the toolbar button of the
+     * Breakpoints view. Every breakpoint keeps its own enabled state, condition and hit
+     * count, so turning it off again brings back exactly what was there.
+     * <p>
+     * A user turns it on to get past standing breakpoints; an agent that set a
+     * breakpoint and waited at it could neither see that nor turn it off.
+     */
+    public SkipAllBreakpointsResponse setSkipAllBreakpoints( boolean skip )
+    {
+        IBreakpointManager manager = DebugPlugin.getDefault().getBreakpointManager();
+        boolean wasSkipping = !manager.isEnabled();
+        if ( wasSkipping != skip )
+        {
+            manager.setEnabled( !skip );
+        }
+        return SkipAllBreakpointsResponse.of( !manager.isEnabled(), wasSkipping );
+    }
+
+    /**
+     * Switches the line breakpoint at a type and line on or off, keeping it with its
+     * condition and hit count - what unticking it in the Breakpoints view does. Before
+     * this the runner tools could only delete a breakpoint, which loses what the user set
+     * up on it.
+     * <p>
+     * A thread already suspended at the breakpoint stays suspended; resuming it is
+     * {@code resumeDebug}.
+     */
+    public BreakpointResponse setBreakpointEnabled( String projectName, String typeName, int lineNumber,
+            boolean enabled )
+    {
+        Objects.requireNonNull( typeName, "Type name cannot be null" );
+
+        try
+        {
+            IJavaLineBreakpoint existing = findLineBreakpoint( typeName, lineNumber );
+            if ( existing == null )
+            {
+                return BreakpointResponse.notFound( projectName, typeName, lineNumber );
+            }
+            boolean changed = existing.isEnabled() != enabled;
+            if ( changed )
+            {
+                existing.setEnabled( enabled );
+            }
+            return BreakpointResponse.enabledChanged( projectName, typeName, lineNumber,
+                    describeBreakpoint( existing ), changed ).withSkipAllBreakpoints( skipAllBreakpoints() );
+        }
+        catch ( CoreException e )
+        {
+            logger.error( "Error changing breakpoint", e );
+            return BreakpointResponse.failed( projectName, typeName, lineNumber,
+                    Diagnostic.fatal( DiagnosticCode.INTERNAL_ERROR,
+                            "The breakpoint manager refused the change: " + e.getMessage() ) );
+        }
     }
 
     private BreakpointsResponse.BreakpointInfo describeBreakpoint( IBreakpoint breakpoint )
@@ -827,17 +900,35 @@ public class JavaLaunchService
         int lineNumber   = -1;
         int hitCount     = 0;
         boolean enabled  = false;
+        BreakpointsResponse.Kind kind = null;
+        BreakpointsResponse.SuspendPolicy suspendPolicy = null;
+        boolean conditionEnabled = false;
+        BreakpointsResponse.ConditionSuspendWhen conditionSuspendWhen = null;
 
         try
         {
             enabled = breakpoint.isEnabled();
+            if ( breakpoint instanceof IJavaBreakpoint javaBreakpoint )
+            {
+                kind          = breakpointKind( javaBreakpoint );
+                typeName      = javaBreakpoint.getTypeName();
+                hitCount      = javaBreakpoint.getHitCount();
+                suspendPolicy = javaBreakpoint.getSuspendPolicy() == IJavaBreakpoint.SUSPEND_VM
+                        ? BreakpointsResponse.SuspendPolicy.VM
+                        : BreakpointsResponse.SuspendPolicy.THREAD;
+            }
             if ( breakpoint instanceof IJavaLineBreakpoint lineBreakpoint )
             {
-                typeName   = lineBreakpoint.getTypeName();
                 lineNumber = lineBreakpoint.getLineNumber();
-                hitCount   = lineBreakpoint.getHitCount();
                 String expression = lineBreakpoint.getCondition();
                 condition = expression == null || expression.isBlank() ? null : expression;
+                if ( condition != null )
+                {
+                    conditionEnabled = lineBreakpoint.isConditionEnabled();
+                    conditionSuspendWhen = lineBreakpoint.isConditionSuspendOnTrue()
+                            ? BreakpointsResponse.ConditionSuspendWhen.TRUE
+                            : BreakpointsResponse.ConditionSuspendWhen.VALUE_CHANGES;
+                }
             }
         }
         catch ( CoreException e )
@@ -856,7 +947,40 @@ public class JavaLaunchService
                 enabled,
                 condition,
                 hitCount,
-                breakpoint.getModelIdentifier() );
+                breakpoint.getModelIdentifier(),
+                kind,
+                suspendPolicy,
+                conditionEnabled,
+                conditionSuspendWhen );
+    }
+
+    /**
+     * What a Java breakpoint watches. Method breakpoints and watchpoints are line
+     * breakpoints to JDT, so they are asked for first.
+     */
+    private static BreakpointsResponse.Kind breakpointKind( IJavaBreakpoint breakpoint )
+    {
+        if ( breakpoint instanceof IJavaMethodBreakpoint )
+        {
+            return BreakpointsResponse.Kind.METHOD;
+        }
+        if ( breakpoint instanceof IJavaWatchpoint )
+        {
+            return BreakpointsResponse.Kind.WATCHPOINT;
+        }
+        if ( breakpoint instanceof IJavaLineBreakpoint )
+        {
+            return BreakpointsResponse.Kind.LINE;
+        }
+        if ( breakpoint instanceof IJavaExceptionBreakpoint )
+        {
+            return BreakpointsResponse.Kind.EXCEPTION;
+        }
+        if ( breakpoint instanceof IJavaClassPrepareBreakpoint )
+        {
+            return BreakpointsResponse.Kind.CLASS_PREPARE;
+        }
+        return BreakpointsResponse.Kind.OTHER;
     }
 
     /** A workspace location in the form every reading and editing tool takes. */
@@ -1273,10 +1397,14 @@ public class JavaLaunchService
             IThread stopped = stepped.isSuspended() ? stepped : findSuspendedThread( launch, null );
             if ( stopped == null )
             {
+                // With Skip All Breakpoints on, waiting longer for a breakpoint is waiting forever.
+                String why = skipAllBreakpoints()
+                        ? " Skip All Breakpoints is on, so no breakpoint will stop it;"
+                                + " setSkipAllBreakpoints(skip=false) turns that off."
+                        : " Retry with a longer timeout, or call getStackTrace to check.";
                 return StepResponse.timedOut( kind, nameOrClass, launchName, steppedName, waited,
                         Diagnostic.retryable( DiagnosticCode.INTERNAL_ERROR,
-                                "'" + launchName + "' had not suspended again after " + waited
-                                        + " ms; retry with a longer timeout, or call getStackTrace to check." ) );
+                                "'" + launchName + "' had not suspended again after " + waited + " ms." + why ) );
             }
 
             IStackFrame[] frames = stopped.getStackFrames();
@@ -1771,9 +1899,10 @@ public class JavaLaunchService
             }
 
             BreakpointsResponse.BreakpointInfo info = describeBreakpoint( bp );
-            return replaced
+            return ( replaced
                     ? BreakpointResponse.replaced( projectName, typeName, lineNumber, info )
-                    : BreakpointResponse.set( projectName, typeName, lineNumber, info );
+                    : BreakpointResponse.set( projectName, typeName, lineNumber, info ) )
+                    .withSkipAllBreakpoints( skipAllBreakpoints() );
         }
         catch (CoreException e)
         {
@@ -1875,7 +2004,8 @@ public class JavaLaunchService
         // listener is guaranteed to be notified, where a model-wide one is skipped for
         // any target that has its own.
         javaTarget.addHotCodeReplaceListener( listener );
-        try
+        // For the other debug sessions, and for a replace that outlasts this call.
+        try ( HotCodeReplaceWatch others = HotCodeReplaceWatch.start() )
         {
             String builtProject = buildForHotCodeReplace( requestedProject );
             boolean reported = latch.await( HOT_CODE_REPLACE_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS );

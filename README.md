@@ -249,6 +249,8 @@ Direct file-editing tools complete a workspace synchronization barrier before re
 | runPackageTests | Run tests in a specific package |
 | runClassTests | Run tests for a specific class |
 | runTestMethod | Run a specific test method |
+| listTestRuns | JUnit runs in the JUnit view's history, whoever started them |
+| getTestRunResults | Results of one of those runs, or of a JUnit XML file written outside Eclipse |
 | findTestClasses | Classify plain JUnit and `*PDETest` harness tests; warns about likely PDE-dependent tests that violate the naming convention |
 | buildWorkspace | Refresh saved resources and run Eclipse Build All (incremental or full), with observable completion, cancellation and post-build problem counts |
 | runMavenBuild | Run a Maven build the way Run As > Maven build does, with the full Maven log in the console; reports exit code, `[ERROR]` lines and the log tail |
@@ -270,7 +272,9 @@ Direct file-editing tools complete a workspace synchronization barrier before re
 | listActiveLaunches | List all running/debugging applications |
 | toggleBreakpoint | Set or remove a line breakpoint |
 | setConditionalBreakpoint | Breakpoint with condition expression and optional hit count |
-| listBreakpoints | List all breakpoints with status and conditions |
+| listBreakpoints | List all breakpoints with status, conditions and suspend policy |
+| setBreakpointEnabled | Enable or disable a breakpoint without deleting it |
+| setSkipAllBreakpoints | Turn Skip All Breakpoints on or off |
 | removeAllBreakpoints | Remove all breakpoints |
 | getStackTrace | Stack trace of all threads with local variables |
 | evaluateExpression | Evaluate a Java expression in a suspended debug frame |

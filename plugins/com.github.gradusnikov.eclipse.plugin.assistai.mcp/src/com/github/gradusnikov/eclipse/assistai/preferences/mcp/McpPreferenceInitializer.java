@@ -11,6 +11,7 @@ import com.github.gradusnikov.eclipse.assistai.mcp.McpServerRepository;
 import com.github.gradusnikov.eclipse.assistai.mcp.ToolResponseFormat;
 import com.github.gradusnikov.eclipse.assistai.mcp.elicitation.ConfirmationGate;
 import com.github.gradusnikov.eclipse.assistai.mcp.elicitation.ConfirmationPolicy;
+import com.github.gradusnikov.eclipse.assistai.mcp.services.McpEditorSettings;
 
 /**
  * The default preferences of the MCP server.
@@ -38,6 +39,12 @@ public class McpPreferenceInitializer extends AbstractPreferenceInitializer
         // produce a new token on every Eclipse restart since defaults are not persisted.
         initializeAuthToken( store );
         store.setDefault(McpPreferenceConstants.ASSISTAI_MCP_RESPONSE_FORMAT, ToolResponseFormat.PLAIN.name());
+
+        McpEditorSettings editorDefaults = McpEditorSettings.defaults();
+        store.setDefault(McpPreferenceConstants.ASSISTAI_MCP_EDITOR_POLICY, editorDefaults.policy().name());
+        store.setDefault(McpPreferenceConstants.ASSISTAI_MCP_EDITOR_KEEP_MAX, editorDefaults.keepMax());
+        store.setDefault(McpPreferenceConstants.ASSISTAI_MCP_EDITOR_BRING_TO_FRONT, editorDefaults.bringToFront());
+        store.setDefault(McpPreferenceConstants.ASSISTAI_MCP_PROGRESS_VIEW_JOBS, false);
 
         // AI Ignore defaults
         store.setDefault(McpPreferenceConstants.ASSISTAI_IGNORE_FILENAME, ".aiignore");

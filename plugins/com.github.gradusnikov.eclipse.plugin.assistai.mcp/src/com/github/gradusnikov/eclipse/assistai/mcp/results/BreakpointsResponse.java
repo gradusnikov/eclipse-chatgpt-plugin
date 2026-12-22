@@ -10,10 +10,14 @@ import java.util.List;
  * condition - and which named the type but never the file, so the one thing a caller
  * wants next, opening the line, was not possible without a further search. Each entry
  * now carries the project and project-relative path the reading and editing tools take.
+ *
+ * @param skipAllBreakpoints Eclipse's "Skip All Breakpoints" switch is on: no breakpoint
+ *            suspends anything, whatever its own {@code enabled} says
  */
 public record BreakpointsResponse(
     int totalBreakpoints,
     int enabledCount,
+    boolean skipAllBreakpoints,
     List<BreakpointInfo> breakpoints,
     String summaryText
 )
@@ -36,6 +40,13 @@ public record BreakpointsResponse(
      * @param modelIdentifier the debug model that owns the breakpoint, for example
      *            {@code org.eclipse.jdt.debug}, which is what says whether the Java
      *            fields above could be filled in
+     * @param kind what the breakpoint watches, null when it is not a Java breakpoint
+     * @param suspendPolicy what a hit suspends, null when it is not a Java breakpoint
+     * @param conditionEnabled whether {@code condition} is checked; a condition can be
+     *            kept on a breakpoint and switched off, and then the breakpoint suspends
+     *            on every hit
+     * @param conditionSuspendWhen when an enabled condition suspends, null when there is
+     *            no condition
      */
     public record BreakpointInfo(
         String projectName,
@@ -45,12 +56,51 @@ public record BreakpointsResponse(
         boolean enabled,
         String condition,
         int hitCount,
-        String modelIdentifier
+        String modelIdentifier,
+        Kind kind,
+        SuspendPolicy suspendPolicy,
+        boolean conditionEnabled,
+        ConditionSuspendWhen conditionSuspendWhen
     )
     {
     }
 
+    /** What a Java breakpoint watches. */
+    public enum Kind
+    {
+        LINE,
+        METHOD,
+        WATCHPOINT,
+        EXCEPTION,
+        CLASS_PREPARE,
+        /** A Java breakpoint of another kind, such as one from a stratum (JSP) or a plug-in. */
+        OTHER
+    }
+
+    /** What a hit suspends. */
+    public enum SuspendPolicy
+    {
+        /** Only the thread that hit it; the others keep running. */
+        THREAD,
+        /** The whole VM. */
+        VM
+    }
+
+    /** When an enabled condition suspends. */
+    public enum ConditionSuspendWhen
+    {
+        /** When the condition evaluates to true. */
+        TRUE,
+        /** When the condition's value differs from the previous hit. */
+        VALUE_CHANGES
+    }
+
     public static BreakpointsResponse of( List<BreakpointInfo> breakpoints )
+    {
+        return of( breakpoints, false );
+    }
+
+    public static BreakpointsResponse of( List<BreakpointInfo> breakpoints, boolean skipAllBreakpoints )
     {
         int enabled = (int) breakpoints.stream().filter( BreakpointInfo::enabled ).count();
 
@@ -58,7 +108,12 @@ public record BreakpointsResponse(
                 ? "No breakpoints set."
                 : breakpoints.size() + ( breakpoints.size() == 1 ? " breakpoint, " : " breakpoints, " )
                         + enabled + " enabled.";
+        if ( skipAllBreakpoints )
+        {
+            summary += " Skip All Breakpoints is on, so none of them suspends.";
+        }
 
-        return new BreakpointsResponse( breakpoints.size(), enabled, List.copyOf( breakpoints ), summary );
+        return new BreakpointsResponse( breakpoints.size(), enabled, skipAllBreakpoints, List.copyOf( breakpoints ),
+                summary );
     }
 }

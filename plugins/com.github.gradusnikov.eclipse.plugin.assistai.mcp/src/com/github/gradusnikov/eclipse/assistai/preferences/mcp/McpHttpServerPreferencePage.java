@@ -21,6 +21,7 @@ import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Group;
 import org.eclipse.swt.widgets.Label;
+import org.eclipse.swt.widgets.Spinner;
 import org.eclipse.swt.widgets.Text;
 import org.eclipse.ui.IWorkbench;
 import org.eclipse.ui.IWorkbenchPreferencePage;
@@ -30,6 +31,8 @@ import com.github.gradusnikov.eclipse.assistai.mcp.ToolResponseFormat;
 import com.github.gradusnikov.eclipse.assistai.mcp.elicitation.ConfirmationGate;
 import com.github.gradusnikov.eclipse.assistai.mcp.elicitation.ConfirmationPolicy;
 import com.github.gradusnikov.eclipse.assistai.mcp.http.HttpMcpServerPreferences;
+import com.github.gradusnikov.eclipse.assistai.mcp.services.McpEditorPolicy;
+import com.github.gradusnikov.eclipse.assistai.mcp.services.McpEditorSettings;
 
 /**
  * Preference page for HTTP MCP Server settings
@@ -51,6 +54,10 @@ public class McpHttpServerPreferencePage extends PreferencePage implements IWork
     private Combo responseFormatCombo;
     private Combo confirmationPolicyCombo;
     private Text confirmationTimeoutText;
+    private Combo editorPolicyCombo;
+    private Spinner editorKeepMaxSpinner;
+    private Button editorBringToFrontCheckbox;
+    private Button progressViewJobsCheckbox;
 
     @Override
     public void init(IWorkbench workbench)
@@ -80,6 +87,12 @@ public class McpHttpServerPreferencePage extends PreferencePage implements IWork
 
         // Tool confirmation Group
         createConfirmationGroup(container);
+
+        // Editors for files changed by MCP tools
+        createEditorsGroup(container);
+
+        // Long operations Group
+        createLongOperationsGroup(container);
 
         // Server Status Group
         createServerStatusGroup(container);
@@ -236,6 +249,86 @@ public class McpHttpServerPreferencePage extends PreferencePage implements IWork
         confirmationTimeoutText.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false));
     }
 
+    private void createEditorsGroup(Composite parent)
+    {
+        final String savedFirst = "Every MCP edit is saved to disk before any editor opens, so closing an editor, "
+                + "or not opening one, never loses a change.";
+
+        Group group = new Group(parent, SWT.NONE);
+        group.setText("Editors");
+        group.setLayout(new GridLayout(2, false));
+        group.setLayoutData(new GridData(SWT.FILL, SWT.TOP, true, false));
+
+        Label policyLabel = new Label(group, SWT.NONE);
+        policyLabel.setText("Editors for files changed by MCP tools:");
+
+        editorPolicyCombo = new Combo(group, SWT.DROP_DOWN | SWT.READ_ONLY);
+        for (McpEditorPolicy policy : McpEditorPolicy.values())
+        {
+            editorPolicyCombo.add(policy.label());
+        }
+        editorPolicyCombo.setToolTipText(savedFirst + "\n\n"
+                + "Keep open: every edited file opens in an editor that stays open.\n"
+                + "Keep at most N open: editors opened by MCP tools beyond the maximum are closed, oldest first.\n"
+                + "Only update editors that are already open: no editor is opened; an open one is refreshed and "
+                + "scrolled to the change.\n\n"
+                + "Editors you opened yourself, and editors with unsaved changes or pinned, are never closed.");
+        editorPolicyCombo.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false));
+        editorPolicyCombo.addSelectionListener(new SelectionAdapter()
+        {
+            @Override
+            public void widgetSelected(SelectionEvent e)
+            {
+                updateEditorKeepMaxEnablement();
+            }
+        });
+
+        Label keepMaxLabel = new Label(group, SWT.NONE);
+        keepMaxLabel.setText("Maximum editors kept open:");
+
+        editorKeepMaxSpinner = new Spinner(group, SWT.BORDER);
+        editorKeepMaxSpinner.setMinimum(McpEditorSettings.MIN_KEEP_MAX);
+        editorKeepMaxSpinner.setMaximum(McpEditorSettings.MAX_KEEP_MAX);
+        editorKeepMaxSpinner.setToolTipText("How many editors opened by MCP tools stay open with 'Keep at most N open'. "
+                + savedFirst + " Editors you opened yourself, and editors with unsaved changes or pinned, are never "
+                + "closed and do not count.");
+        editorKeepMaxSpinner.setLayoutData(new GridData(SWT.BEGINNING, SWT.CENTER, false, false));
+
+        editorBringToFrontCheckbox = new Button(group, SWT.CHECK);
+        editorBringToFrontCheckbox.setText("Bring edited files to front");
+        editorBringToFrontCheckbox.setToolTipText("Activate the editor of each edited file. When off, the change is "
+                + "shown without taking the focus from what you are working on. Formatting a non-Java file still "
+                + "activates its editor for the moment the editor's Format command runs.");
+        GridData bringToFrontData = new GridData(SWT.FILL, SWT.CENTER, true, false);
+        bringToFrontData.horizontalSpan = 2;
+        editorBringToFrontCheckbox.setLayoutData(bringToFrontData);
+    }
+
+    private McpEditorPolicy selectedEditorPolicy()
+    {
+        int index = editorPolicyCombo.getSelectionIndex();
+        return index < 0 ? McpEditorPolicy.defaultPolicy() : McpEditorPolicy.values()[index];
+    }
+
+    private void updateEditorKeepMaxEnablement()
+    {
+        editorKeepMaxSpinner.setEnabled(selectedEditorPolicy() == McpEditorPolicy.KEEP_AT_MOST_N);
+    }
+
+    private void createLongOperationsGroup(Composite parent)
+    {
+        Group group = new Group(parent, SWT.NONE);
+        group.setText("Long Operations");
+        group.setLayout(new GridLayout(1, false));
+        group.setLayoutData(new GridData(SWT.FILL, SWT.TOP, true, false));
+
+        progressViewJobsCheckbox = new Button(group, SWT.CHECK);
+        progressViewJobsCheckbox.setText("Show long MCP operations in the Progress view");
+        progressViewJobsCheckbox.setToolTipText("Long running tools such as builds and test runs then run as Eclipse jobs: "
+                + "they show in the Progress view with their progress and a Cancel button. Applies to the next tool call.");
+        progressViewJobsCheckbox.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false));
+    }
+
     private void createServerStatusGroup(Composite parent)
     {
         Group statusGroup = new Group(parent, SWT.NONE);
@@ -368,11 +461,14 @@ public class McpHttpServerPreferencePage extends PreferencePage implements IWork
         int policyIndex = confirmationPolicyCombo.getSelectionIndex();
         ConfirmationPolicy policy = policyIndex < 0 ? ConfirmationPolicy.defaultPolicy() : ConfirmationPolicy.values()[policyIndex];
         int confirmationTimeout = Integer.parseInt(confirmationTimeoutText.getText().trim());
+        McpEditorSettings editorSettings = new McpEditorSettings(selectedEditorPolicy(),
+                editorKeepMaxSpinner.getSelection(), editorBringToFrontCheckbox.getSelection());
 
         int formatIndex = responseFormatCombo.getSelectionIndex();
         ToolResponseFormat responseFormat = formatIndex < 0 ? ToolResponseFormat.PLAIN : ToolResponseFormat.values()[formatIndex];
+        boolean progressViewJobs = progressViewJobsCheckbox.getSelection();
 
-        presenter.savePreferences(port, hostname, token, toolPrefix, enabled, responseFormat, policy, confirmationTimeout);
+        presenter.savePreferences(port, hostname, token, toolPrefix, enabled, responseFormat, policy, confirmationTimeout, editorSettings, progressViewJobs);
     }
 
     @Override
@@ -415,6 +511,23 @@ public class McpHttpServerPreferencePage extends PreferencePage implements IWork
     {
         update(() -> {
             responseFormatCombo.select( format.ordinal() );
+        } );
+    }
+
+    public void updateEditorSettings( McpEditorSettings settings )
+    {
+        update(() -> {
+            editorPolicyCombo.select( settings.policy().ordinal() );
+            editorKeepMaxSpinner.setSelection( settings.keepMax() );
+            editorBringToFrontCheckbox.setSelection( settings.bringToFront() );
+            updateEditorKeepMaxEnablement();
+        } );
+    }
+
+    public void updateProgressViewJobs( boolean progressViewJobs )
+    {
+        update(() -> {
+            progressViewJobsCheckbox.setSelection( progressViewJobs );
         } );
     }
 

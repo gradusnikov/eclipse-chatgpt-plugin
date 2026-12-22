@@ -5,10 +5,17 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
+import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
+import org.eclipse.core.resources.ICommand;
 import org.eclipse.core.resources.IFile;
 import org.eclipse.core.resources.IFolder;
 import org.eclipse.core.resources.IProject;
@@ -17,8 +24,11 @@ import org.eclipse.core.resources.IResource;
 import org.eclipse.core.resources.IWorkspace;
 import org.eclipse.core.resources.IWorkspaceDescription;
 import org.eclipse.core.resources.IWorkspaceRoot;
+import org.eclipse.core.resources.IncrementalProjectBuilder;
 import org.eclipse.core.resources.ResourcesPlugin;
+import org.eclipse.core.runtime.ListenerList;
 import org.eclipse.core.runtime.NullProgressMonitor;
+import org.eclipse.debug.core.DebugException;
 import org.eclipse.debug.core.DebugPlugin;
 import org.eclipse.debug.core.ILaunch;
 import org.eclipse.debug.core.ILaunchConfiguration;
@@ -27,7 +37,9 @@ import org.eclipse.jdt.core.IClasspathEntry;
 import org.eclipse.jdt.core.IJavaProject;
 import org.eclipse.jdt.core.JavaCore;
 import org.eclipse.jdt.debug.core.IJavaDebugTarget;
+import org.eclipse.jdt.debug.core.IJavaHotCodeReplaceListener;
 import org.eclipse.jdt.debug.core.IJavaType;
+import org.eclipse.jdt.debug.core.JDIDebugModel;
 import org.eclipse.jdt.launching.IJavaLaunchConfigurationConstants;
 import org.eclipse.jdt.launching.JavaRuntime;
 import org.junit.jupiter.api.AfterEach;
@@ -42,8 +54,9 @@ import com.github.gradusnikov.eclipse.assistai.mcp.results.WorkspaceBuildRespons
 /**
  * A build over MCP that changes classes of a program running in debug mode.
  * <p>
- * That no dialog opens is checked by the dialog guard every test runs under: it fails a
- * test during which Eclipse opened one nobody expected.
+ * JDT opens its dialog from a listener registered for all debug targets. Its UI plug-in need
+ * not be loaded here, so a listener registered the same way stands in for it: what that one
+ * hears, the user would have seen.
  */
 @Timeout( 120 )
 public class BuildHotCodeReplacePDETest
@@ -78,6 +91,27 @@ public class BuildHotCodeReplacePDETest
     private ILaunchConfiguration        configuration;
     private ILaunch                     launch;
 
+    private final List<String>               shownToTheUser = Collections.synchronizedList( new ArrayList<>() );
+    private final IJavaHotCodeReplaceListener dialog        = new IJavaHotCodeReplaceListener()
+    {
+        @Override
+        public void hotCodeReplaceSucceeded( IJavaDebugTarget target )
+        {
+        }
+
+        @Override
+        public void hotCodeReplaceFailed( IJavaDebugTarget target, DebugException exception )
+        {
+            shownToTheUser.add( "failed: " + exception );
+        }
+
+        @Override
+        public void obsoleteMethods( IJavaDebugTarget target )
+        {
+            shownToTheUser.add( "obsolete methods" );
+        }
+    };
+
     @BeforeEach
     public void debugAProgram() throws Exception
     {
@@ -105,11 +139,13 @@ public class BuildHotCodeReplacePDETest
             loaded = target.getJavaTypes( "hcrtest.Main" );
         }
         assertNotNull( loaded, "the program did not start" );
+        JDIDebugModel.addHotCodeReplaceListener( dialog );
     }
 
     @AfterEach
     public void stop() throws Exception
     {
+        JDIDebugModel.removeHotCodeReplaceListener( dialog );
         try
         {
             if ( launch != null )
@@ -141,10 +177,68 @@ public class BuildHotCodeReplacePDETest
         return before;
     }
 
-    private WorkspaceBuildResponse buildWith( String from, String to ) throws Exception
+    private void edit( String from, String to ) throws Exception
     {
         assertTrue( MAIN.contains( from ) );
         source.setContents( new ByteArrayInputStream( MAIN.replace( from, to ).getBytes( StandardCharsets.UTF_8 ) ), true, false, monitor );
+    }
+
+    /** HotSpot cannot add a method to a loaded class. */
+    private void addAMethod() throws Exception
+    {
+        edit( "    static int tick()", "    static int added() { return 3; }\n\n    static int tick()" );
+    }
+
+    /** Adds the test fragment's builder behind the Java builder, so classes are compiled before it runs. */
+    private void addBuilder( String mode ) throws Exception
+    {
+        IProjectDescription description = project.getDescription();
+        ICommand command = description.newCommand();
+        command.setBuilderName( "com.github.gradusnikov.eclipse.plugin.assistai.mcp.tests.workspaceBuildTestBuilder" );
+        command.setArguments( Map.of( "mode", mode ) );
+        List<ICommand> commands = new ArrayList<>( List.of( description.getBuildSpec() ) );
+        commands.add( command );
+        description.setBuildSpec( commands.toArray( ICommand[]::new ) );
+        project.setDescription( description, monitor );
+    }
+
+    /**
+     * Keeps the queue the replace runs in busy for a while, as a large replace would: the build
+     * is over long before the replace is.
+     */
+    private void delayReplace()
+    {
+        DebugPlugin.getDefault().asyncExec( () -> {
+            try
+            {
+                Thread.sleep( 2000 );
+            }
+            catch ( InterruptedException e )
+            {
+                Thread.currentThread().interrupt();
+            }
+        } );
+    }
+
+    /** Lets the queued replace happen, then checks that the user was shown nothing. */
+    private void assertNoDialog() throws Exception
+    {
+        for ( int i = 0; i < 2; i++ )
+        {
+            CountDownLatch done = new CountDownLatch( 1 );
+            DebugPlugin.getDefault().asyncExec( done::countDown );
+            assertTrue( done.await( 30, TimeUnit.SECONDS ) );
+        }
+        assertEquals( List.of(), shownToTheUser );
+        // A listener left behind would keep the dialog from the user's own builds too.
+        Object target = launch.getDebugTarget();
+        Method listeners = target.getClass().getMethod( "getHotCodeReplaceListeners" );
+        assertEquals( 0, ( (ListenerList<?>) listeners.invoke( target ) ).size(), "still listening" );
+    }
+
+    private WorkspaceBuildResponse buildWith( String from, String to ) throws Exception
+    {
+        edit( from, to );
         WorkspaceBuildResponse response = service.buildWorkspace( null, null, null );
         assertTrue( response.buildCompleted(), response.toString() );
         return response;
@@ -170,7 +264,49 @@ public class BuildHotCodeReplacePDETest
         HotCodeReplaceOutcome outcome = response.hotCodeReplace().get( 0 );
         assertEquals( HotCodeReplaceResponse.Status.FAILED, outcome.status() );
         assertTrue( outcome.message().contains( "running code is unchanged" ), outcome.message() );
+        assertNoDialog();
         assertTrue( response.summaryText().contains( "Hot code replace in '" + configuration.getName() + "': FAILED" ), response.summaryText() );
+    }
+
+    @Test
+    public void aBuildThatFailsStillReportsTheReplace() throws Exception
+    {
+        addBuilder( "fail" );
+        addAMethod();
+        delayReplace();
+
+        WorkspaceBuildResponse response = service.buildWorkspace( null, null, null );
+        assertNoDialog();
+
+        assertEquals( WorkspaceBuildResponse.Status.FAILED, response.status(), response.toString() );
+        assertEquals( 1, response.hotCodeReplace().size(), response.toString() );
+        assertEquals( HotCodeReplaceResponse.Status.FAILED, response.hotCodeReplace().get( 0 ).status() );
+    }
+
+    @Test
+    public void aCancelledBuildOpensNoDialog() throws Exception
+    {
+        addBuilder( "cancel" );
+        addAMethod();
+        delayReplace();
+
+        WorkspaceBuildResponse response = service.buildWorkspace( null, null, null );
+        assertNoDialog();
+
+        assertEquals( WorkspaceBuildResponse.Status.CANCELLED, response.status(), response.toString() );
+    }
+
+    @Test
+    public void aBuildAheadOfALaunchOpensNoDialog() throws Exception
+    {
+        addAMethod();
+        delayReplace();
+
+        UnitTestService.launchWithoutStatusHandlerPrompts( () -> {
+            workspace.build( IncrementalProjectBuilder.INCREMENTAL_BUILD, monitor );
+            return null;
+        } );
+        assertNoDialog();
     }
 
     private IProject javaProject( IWorkspaceRoot root, String name ) throws Exception

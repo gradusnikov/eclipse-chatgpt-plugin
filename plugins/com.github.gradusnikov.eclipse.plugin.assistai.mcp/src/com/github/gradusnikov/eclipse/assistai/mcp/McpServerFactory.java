@@ -375,6 +375,11 @@ public class McpServerFactory
 
         int inlineWait = resolveInlineWait( args, annotation );
         Object result = operationRegistry.awaitOrHandOff( operation, inlineWait );
+        if ( operation.isCancelRequested() )
+        {
+            // Cancelled during the inline wait, from cancelOperation or the Progress view.
+            return createCancelledResult( operation );
+        }
         if ( future.isCompletedExceptionally() && !future.isCancelled() )
         {
             // The registry folds the tool's exception into its "Error: ..." text; it is
@@ -394,7 +399,12 @@ public class McpServerFactory
         Operation operation = operationRegistry.register( toolName, describeArguments( args ) );
         var future = executor.call( toolName, args, operation );
         operationRegistry.attachFuture( operation, future );
-        CompletableFuture<CallToolResult> result = future.handle( ( value, error ) -> error == null ? createCallToolResult( value, responseFormat )
+        // A cancelled run ends with a CancellationException, which has no message: the
+        // caller would read only "Error: CancellationException: ". A tool that returns on
+        // its interrupt may also win the race with the cancel and return a value.
+        CompletableFuture<CallToolResult> result = future.handle( ( value, error ) -> operation.isCancelRequested()
+                ? createCancelledResult( operation )
+                : error == null ? createCallToolResult( value, responseFormat )
                 : createErrorResult( error instanceof Exception exception ? exception : new RuntimeException( error ) ) );
 
         int inlineWait = resolveInlineWait( args, annotation );
@@ -613,8 +623,28 @@ public class McpServerFactory
                 .build();
     }
 
+    /**
+     * The error a long tool call returns when its operation was cancelled while the
+     * caller was still waiting for it.
+     */
+    CallToolResult createCancelledResult( Operation operation )
+    {
+        var content = McpSchema.TextContent.builder( "Error: " + operation.cancelledMessage() ).build();
+        return McpSchema.CallToolResult.builder().addContent( content ).isError( true ).build();
+    }
+
     public CallToolResult createErrorResult( Exception e )
     {
+        Throwable root = ExceptionUtils.getRootCause( e );
+        if ( ( root instanceof java.util.concurrent.CancellationException || root instanceof InterruptedException )
+                && ( root.getMessage() == null || root.getMessage().isBlank() ) )
+        {
+            // Neither carries a message, so the root cause message would be a bare
+            // class name followed by a colon.
+            var content = McpSchema.TextContent.builder( "Error: the tool call was "
+                    + ( root instanceof InterruptedException ? "interrupted" : "cancelled" ) + "." ).build();
+            return McpSchema.CallToolResult.builder().addContent( content ).isError( true ).build();
+        }
         var cause = ExceptionUtils.getRootCauseMessage( e );
         var content = McpSchema.TextContent.builder( "Error: " + cause ).build();
         return McpSchema.CallToolResult.builder().addContent( content ).isError( true ).build();

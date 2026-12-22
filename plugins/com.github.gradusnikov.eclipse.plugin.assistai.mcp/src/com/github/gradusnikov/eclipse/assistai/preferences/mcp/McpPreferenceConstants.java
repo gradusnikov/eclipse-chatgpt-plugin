@@ -26,6 +26,11 @@ public class McpPreferenceConstants
     // Marks that the format was taken over once from the chat model, which used to decide it.
     public static final String ASSISTAI_MCP_RESPONSE_FORMAT_INITIALIZED = "AssistAIMcpResponseFormatInitialized";
 
+    public static final String ASSISTAI_MCP_EDITOR_POLICY = "AssistAIMcpEditorPolicy";
+    public static final String ASSISTAI_MCP_EDITOR_KEEP_MAX = "AssistAIMcpEditorKeepMax";
+    public static final String ASSISTAI_MCP_EDITOR_BRING_TO_FRONT = "AssistAIMcpEditorBringToFront";
+    public static final String ASSISTAI_MCP_PROGRESS_VIEW_JOBS = "AssistAIMcpProgressViewJobs";
+
     // AI Ignore preferences
     public static final String ASSISTAI_IGNORE_FILENAME = "AssistAIIgnoreFilename";
     public static final String ASSISTAI_GLOBAL_EXCLUDE_PATTERNS = "AssistAIGlobalExcludePatterns";

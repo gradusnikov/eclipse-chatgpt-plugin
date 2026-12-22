@@ -6,7 +6,7 @@ Open **Window → Preferences → AssistAI** in the workspace you want to config
 
 | Page | What it controls | Installation |
 | --- | --- | --- |
-| **HTTP MCP Server** | Listener, token, tool prefix, HTTP results and tool confirmations | Both |
+| **HTTP MCP Server** | Listener, token, tool prefix, HTTP results, confirmations, editors and long operations | Both |
 | **MCP Servers** | Enabled built-in servers and tools for HTTP and chat | Both |
 | **File Access** | Project ignore file name and workspace-wide exclusions | Both |
 | **Models** | API endpoints, credentials, capabilities and result format per model | With chat |
@@ -43,6 +43,12 @@ Some tools declare a confirmation question. Look for *confirm* in the [API refer
 | Never ask | Run | Run |
 
 The default answer timeout is 120 seconds. When the client presents a question, declining, dismissing or timing out prevents the tool from running. If you require explicit approval for every marked tool, use **otherwise refuse**. Tools without a confirmation question are unaffected.
+
+## Editors and long operations
+
+Under **HTTP MCP Server → Editors**, choose how Eclipse displays files after an MCP edit. The default opens the edited file and brings it to the front. Clear **Bring edited files to front** to keep working in the current editor. To limit tabs, choose **Keep at most N open** and set a maximum, or choose **Only update editors that are already open**. The limit applies to editors opened by MCP. Pinned editors and editors with unsaved changes stay open.
+
+Under **Long Operations**, enable **Show long MCP operations in the Progress view** to see and cancel work such as builds and test runs in Eclipse. The option is off by default. Changes apply to the next long tool call.
 
 ## Result formats
 

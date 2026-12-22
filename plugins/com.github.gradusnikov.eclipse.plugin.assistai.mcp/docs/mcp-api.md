@@ -54,9 +54,9 @@ a `status` a caller can branch on, and `diagnostics` carrying a coded
 | [eclipse-coder](#eclipse-coder) | 24 |
 | [eclipse-context](#eclipse-context) | 7 |
 | [eclipse-git](#eclipse-git) | 30 |
-| [eclipse-ide](#eclipse-ide) | 47 |
+| [eclipse-ide](#eclipse-ide) | 49 |
 | [eclipse-pde](#eclipse-pde) | 6 |
-| [eclipse-runner](#eclipse-runner) | 19 |
+| [eclipse-runner](#eclipse-runner) | 21 |
 | [eclipse-tcpip-monitor](#eclipse-tcpip-monitor) | 14 |
 | [memory](#memory) | 6 |
 | [time](#time) | 2 |
@@ -1206,6 +1206,18 @@ Get source for a workspace or referenced-library class. Prefers original/attache
 
 **Returns** [`ResourceReadResult`](#resourcereadresult)
 
+### `getTestRunResults`
+
+Returns the results of a JUnit run that was already started, in the shape runJUnitTests returns them: a run from listTestRuns, or a JUnit XML results file, such as Maven Surefire writes for a run outside Eclipse. Without runId and file, the newest run in the JUnit view. Failures from a file are located in the workspace project that has the test class. durationMillis is the tests' own time. FAILED_TO_START with a diagnostic means there is no such run or file, or the file cannot be read.
+
+| Parameter | Type | | Description |
+|---|---|---|---|
+| `runId` | string |  | The run to read, as listTestRuns gives it |
+| `file` | string |  | Absolute path of a JUnit XML file to read instead of a run |
+| `showInJUnitView` | boolean |  | With file, also show it in Eclipse's JUnit view for the user, where it can push out the oldest run. Default: false |
+
+**Returns** [`TestRunResponse`](#testrunresponse)
+
 ### `getTypeHierarchy` *(long)*
 
 Retrieves the type hierarchy of a Java class or interface as three separate lists: superclasses (nearest first), implemented interfaces and subtypes. A type whose source is in the workspace also reports the projectName and project-relative filePath the reading and editing tools take; one from a JAR or the JRE reports neither. status is TYPE_NOT_FOUND when no open Java project knows the name. javadoc=SUMMARY adds each type's first Javadoc sentence and FULL its whole comment; the default NONE keeps the answer structural.
@@ -1239,6 +1251,12 @@ Lists the Maven projects m2e knows about in the workspace. Each entry reports bo
 Lists the workspace projects. Each entry reports the projectName every other tool takes, whether the project is open (a closed one cannot be read, searched or built until openProject runs), its nature ids (org.eclipse.jdt.core.javanature for Java, org.eclipse.m2e.core.maven2Nature for Maven) and its filesystem location.
 
 **Returns** [`ProjectListResponse`](#projectlistresponse)
+
+### `listTestRuns`
+
+Lists the JUnit runs in the history of Eclipse's JUnit view, newest first, whoever started them: the user, this tool or another client. Each has a runId for getTestRunResults, its name, project, status, start time and counts. The view keeps only the newest runs (10 by default); whether they survive an Eclipse restart depends on the Eclipse version. TestNG runs are not among them.
+
+**Returns** [`TestRunListResponse`](#testrunlistresponse)
 
 ### `openProject`
 
@@ -1544,7 +1562,7 @@ Lists the applications Eclipse is currently running or debugging. Each launch re
 
 ### `listBreakpoints`
 
-Lists all breakpoints currently set in the workspace. Each breakpoint reports projectName and a project-relative filePath, which the reading and editing tools take directly, plus typeName, a 1-based lineNumber, enabled, condition and hitCount. No breakpoints is an empty breakpoints list with totalBreakpoints = 0, not a message.
+Lists all breakpoints currently set in the workspace. Each breakpoint reports projectName and a project-relative filePath, which the reading and editing tools take directly, plus typeName, a 1-based lineNumber, enabled, condition and hitCount. kind says what it watches (LINE, METHOD, WATCHPOINT, EXCEPTION, CLASS_PREPARE, OTHER) and suspendPolicy whether a hit suspends only the THREAD that hit it or the whole VM. A condition can be kept but switched off: conditionEnabled says whether it is checked, and conditionSuspendWhen whether it suspends when TRUE or when its value changes (VALUE_CHANGES). Eclipse has no setting to ignore a condition that fails to compile or throws: such a condition always suspends the thread and opens a 'Conditional Breakpoint Error' dialog in the IDE. skipAllBreakpoints is true when Eclipse's Skip All Breakpoints switch is on, and then no breakpoint suspends anything. No breakpoints is an empty breakpoints list with totalBreakpoints = 0, not a message.
 
 **Returns** [`BreakpointsResponse`](#breakpointsresponse)
 
@@ -1590,6 +1608,19 @@ Launches a Java application in run mode. Specify the project and fully qualified
 
 **Returns** [`LaunchResponse`](#launchresponse)
 
+### `setBreakpointEnabled`
+
+Enables or disables the line breakpoint at a type and line, keeping it with its condition, hit count and suspend policy - what ticking or unticking it in the Breakpoints view does. Use it instead of toggleBreakpoint or removeAllBreakpoints when a breakpoint is in the way: the user's breakpoint survives and can be switched back on. action is ENABLED or DISABLED, and the summary says whether it was already so. status is BREAKPOINT_NOT_FOUND when no breakpoint is at that line; nothing is created. A thread already suspended at the breakpoint stays suspended; resume it with resumeDebug.
+
+| Parameter | Type | | Description |
+|---|---|---|---|
+| `projectName` | string |  | The project the breakpoint is in, as listBreakpoints reports it; echoed back in the result |
+| `typeName` | string | \* | The fully qualified type name, as listBreakpoints reports it (e.g., 'com.example.Main') |
+| `lineNumber` | integer | \* | The 1-based line number of the breakpoint |
+| `enabled` | boolean | \* | true to enable the breakpoint, false to disable it |
+
+**Returns** [`BreakpointResponse`](#breakpointresponse)
+
 ### `setConditionalBreakpoint`
 
 Sets a breakpoint that only triggers when a condition evaluates to true, replacing any breakpoint already at that location. The condition comes back in its own field of the reported breakpoint, so a condition containing ':' no longer has to be recovered by splitting a sentence. action is SET or REPLACED. The location is validated first: TYPE_NOT_FOUND or INVALID_LINE means nothing was created.
@@ -1603,6 +1634,16 @@ Sets a breakpoint that only triggers when a condition evaluates to true, replaci
 | `hitCount` | integer |  | Optional: breakpoint triggers only after being hit N times. Default: 0 (disabled) |
 
 **Returns** [`BreakpointResponse`](#breakpointresponse)
+
+### `setSkipAllBreakpoints`
+
+Turns Eclipse's Skip All Breakpoints switch on or off - the toolbar button of the Breakpoints view. While it is on no breakpoint suspends anything, whatever its own enabled state; listBreakpoints reports it as skipAllBreakpoints. Every breakpoint keeps its enabled state, condition and hit count, so turning it off brings back exactly what was there. The user may have turned it on on purpose to get past standing breakpoints: when one breakpoint is in the way, prefer setBreakpointEnabled, and when you change this switch for your own work, put it back to wasSkipping when you are done. skipAllBreakpoints is where the switch is now, wasSkipping where it was, and changed whether this call moved it.
+
+| Parameter | Type | | Description |
+|---|---|---|---|
+| `skip` | boolean | \* | true to skip all breakpoints, false to let enabled breakpoints suspend again |
+
+**Returns** [`SkipAllBreakpointsResponse`](#skipallbreakpointsresponse)
 
 ### `stepInto` *(long)*
 
@@ -2615,6 +2656,21 @@ Reads the content of the given web page and returns it as markdown, together wit
 | `java` | [`ProjectPropertiesResponseJavaProperties`](#projectpropertiesresponsejavaproperties) |
 | `diagnostics` | [`Diagnostic`](#diagnostic)[] |
 
+### `TestRunResponse`
+
+| Field | Type |
+|---|---|
+| `status` | [`TestRunResponseRunStatus`](#testrunresponserunstatus) |
+| `projectName` | `String` |
+| `requestedClasses` | `String`[] |
+| `summary` | [`TestRunResponseTestSummary`](#testrunresponsetestsummary) |
+| `failedTests` | [`TestRunResponseTestCaseResult`](#testrunresponsetestcaseresult)[] |
+| `skippedTests` | [`TestRunResponseSkippedTestResult`](#testrunresponseskippedtestresult)[] |
+| `coverage` | [`TestRunResponseCoverageResult`](#testrunresponsecoverageresult) |
+| `diagnostics` | [`Diagnostic`](#diagnostic)[] |
+| `summaryText` | `String` |
+| `durationMillis` | `long` |
+
 ### `TypeHierarchyResponse`
 
 | Field | Type |
@@ -2653,6 +2709,14 @@ Reads the content of the given web page and returns it as markdown, together wit
 | `projects` | [`ProjectListResponseWorkspaceProject`](#projectlistresponseworkspaceproject)[] |
 | `summaryText` | `String` |
 
+### `TestRunListResponse`
+
+| Field | Type |
+|---|---|
+| `totalRuns` | `int` |
+| `runs` | [`TestRunListResponseTestRun`](#testrunlistresponsetestrun)[] |
+| `summaryText` | `String` |
+
 ### `OpenProjectResponse`
 
 | Field | Type |
@@ -2671,21 +2735,6 @@ Reads the content of the given web page and returns it as markdown, together wit
 | `data` | `String` |
 | `mimeType` | `String` |
 | `meta` | Map&lt;`String`, `Object`&gt; |
-
-### `TestRunResponse`
-
-| Field | Type |
-|---|---|
-| `status` | [`TestRunResponseRunStatus`](#testrunresponserunstatus) |
-| `projectName` | `String` |
-| `requestedClasses` | `String`[] |
-| `summary` | [`TestRunResponseTestSummary`](#testrunresponsetestsummary) |
-| `failedTests` | [`TestRunResponseTestCaseResult`](#testrunresponsetestcaseresult)[] |
-| `skippedTests` | [`TestRunResponseSkippedTestResult`](#testrunresponseskippedtestresult)[] |
-| `coverage` | [`TestRunResponseCoverageResult`](#testrunresponsecoverageresult) |
-| `diagnostics` | [`Diagnostic`](#diagnostic)[] |
-| `summaryText` | `String` |
-| `durationMillis` | `long` |
 
 ### `MavenBuildResponse`
 
@@ -2854,6 +2903,7 @@ Reads the content of the given web page and returns it as markdown, together wit
 |---|---|
 | `totalBreakpoints` | `int` |
 | `enabledCount` | `int` |
+| `skipAllBreakpoints` | `boolean` |
 | `breakpoints` | [`BreakpointsResponseBreakpointInfo`](#breakpointsresponsebreakpointinfo)[] |
 | `summaryText` | `String` |
 
@@ -2891,6 +2941,16 @@ Reads the content of the given web page and returns it as markdown, together wit
 | `lineNumber` | `int` |
 | `breakpoint` | [`BreakpointsResponseBreakpointInfo`](#breakpointsresponsebreakpointinfo) |
 | `diagnostics` | [`Diagnostic`](#diagnostic)[] |
+| `summaryText` | `String` |
+| `skipAllBreakpoints` | `boolean` |
+
+### `SkipAllBreakpointsResponse`
+
+| Field | Type |
+|---|---|
+| `skipAllBreakpoints` | `boolean` |
+| `wasSkipping` | `boolean` |
+| `changed` | `boolean` |
 | `summaryText` | `String` |
 
 ### `StopApplicationResponse`
@@ -3522,59 +3582,6 @@ Reads the content of the given web page and returns it as markdown, together wit
 | `referencedProjects` | `String`[] |
 | `referencedLibraries` | `String`[] |
 
-### `TypeHierarchyResponseStatus`
-
-`OK` \| `TYPE_NOT_FOUND`
-
-### `TypeHierarchyResponseHierarchyType`
-
-| Field | Type |
-|---|---|
-| `fullyQualifiedName` | `String` |
-| `projectName` | `String` |
-| `filePath` | `String` |
-| `javadoc` | `String` |
-
-### `WorkspaceOverviewResponseProjectOverview`
-
-| Field | Type |
-|---|---|
-| `projectName` | `String` |
-| `packageCount` | `int` |
-| `typeCount` | `int` |
-| `packages` | [`WorkspaceOverviewResponsePackageOverview`](#workspaceoverviewresponsepackageoverview)[] |
-
-### `MavenProjectListResponseMavenProject`
-
-| Field | Type |
-|---|---|
-| `projectName` | `String` |
-| `groupId` | `String` |
-| `artifactId` | `String` |
-| `version` | `String` |
-| `packaging` | `String` |
-
-### `ProjectListResponseWorkspaceProject`
-
-| Field | Type |
-|---|---|
-| `projectName` | `String` |
-| `open` | `boolean` |
-| `natures` | `String`[] |
-| `location` | `String` |
-
-### `OpenProjectResponseStatus`
-
-`IMPORTED` \| `OPENED` \| `ALREADY_OPEN` \| `FAILED`
-
-### `McpSchemaAnnotations`
-
-| Field | Type |
-|---|---|
-| `audience` | [`McpSchemaRole`](#mcpschemarole)[] |
-| `priority` | `Double` |
-| `lastModified` | `String` |
-
 ### `TestRunResponseRunStatus`
 
 `RUNNING` \| `COMPLETED` \| `COMPLETED_WITH_FAILURES` \| `FAILED_TO_START` \| `TIMED_OUT` \| `CANCELLED`
@@ -3619,6 +3626,72 @@ Reads the content of the given web page and returns it as markdown, together wit
 | `available` | `boolean` |
 | `execFilePath` | `String` |
 | `report` | `String` |
+
+### `TypeHierarchyResponseStatus`
+
+`OK` \| `TYPE_NOT_FOUND`
+
+### `TypeHierarchyResponseHierarchyType`
+
+| Field | Type |
+|---|---|
+| `fullyQualifiedName` | `String` |
+| `projectName` | `String` |
+| `filePath` | `String` |
+| `javadoc` | `String` |
+
+### `WorkspaceOverviewResponseProjectOverview`
+
+| Field | Type |
+|---|---|
+| `projectName` | `String` |
+| `packageCount` | `int` |
+| `typeCount` | `int` |
+| `packages` | [`WorkspaceOverviewResponsePackageOverview`](#workspaceoverviewresponsepackageoverview)[] |
+
+### `MavenProjectListResponseMavenProject`
+
+| Field | Type |
+|---|---|
+| `projectName` | `String` |
+| `groupId` | `String` |
+| `artifactId` | `String` |
+| `version` | `String` |
+| `packaging` | `String` |
+
+### `ProjectListResponseWorkspaceProject`
+
+| Field | Type |
+|---|---|
+| `projectName` | `String` |
+| `open` | `boolean` |
+| `natures` | `String`[] |
+| `location` | `String` |
+
+### `TestRunListResponseTestRun`
+
+| Field | Type |
+|---|---|
+| `runId` | `String` |
+| `name` | `String` |
+| `projectName` | `String` |
+| `status` | [`TestRunResponseRunStatus`](#testrunresponserunstatus) |
+| `imported` | `boolean` |
+| `startedAt` | `String` |
+| `summary` | [`TestRunResponseTestSummary`](#testrunresponsetestsummary) |
+| `plannedTests` | `int` |
+
+### `OpenProjectResponseStatus`
+
+`IMPORTED` \| `OPENED` \| `ALREADY_OPEN` \| `FAILED`
+
+### `McpSchemaAnnotations`
+
+| Field | Type |
+|---|---|
+| `audience` | [`McpSchemaRole`](#mcpschemarole)[] |
+| `priority` | `Double` |
+| `lastModified` | `String` |
 
 ### `MavenBuildResponseBuildStatus`
 
@@ -3736,6 +3809,10 @@ Reads the content of the given web page and returns it as markdown, together wit
 | `condition` | `String` |
 | `hitCount` | `int` |
 | `modelIdentifier` | `String` |
+| `kind` | [`BreakpointsResponseKind`](#breakpointsresponsekind) |
+| `suspendPolicy` | [`BreakpointsResponseSuspendPolicy`](#breakpointsresponsesuspendpolicy) |
+| `conditionEnabled` | `boolean` |
+| `conditionSuspendWhen` | [`BreakpointsResponseConditionSuspendWhen`](#breakpointsresponseconditionsuspendwhen) |
 
 ### `LaunchConfigurationsResponseLaunchConfigurationInfo`
 
@@ -3757,11 +3834,11 @@ Reads the content of the given web page and returns it as markdown, together wit
 
 ### `BreakpointResponseStatus`
 
-`OK` \| `PROJECT_NOT_FOUND` \| `TYPE_NOT_FOUND` \| `INVALID_LINE` \| `FAILED`
+`OK` \| `PROJECT_NOT_FOUND` \| `TYPE_NOT_FOUND` \| `INVALID_LINE` \| `BREAKPOINT_NOT_FOUND` \| `FAILED`
 
 ### `BreakpointResponseAction`
 
-`SET` \| `REMOVED` \| `REPLACED` \| `NONE`
+`SET` \| `REMOVED` \| `REPLACED` \| `ENABLED` \| `DISABLED` \| `NONE`
 
 ### `StopApplicationResponseStatus`
 
@@ -3899,18 +3976,6 @@ Reads the content of the given web page and returns it as markdown, together wit
 
 `PROJECT` \| `FOLDER` \| `FILE`
 
-### `WorkspaceOverviewResponsePackageOverview`
-
-| Field | Type |
-|---|---|
-| `packageName` | `String` |
-| `typeCount` | `int` |
-| `typeNames` | `String`[] |
-
-### `McpSchemaRole`
-
-`USER` \| `ASSISTANT`
-
 ### `TestRunResponseTestStatus`
 
 `PASSED` \| `FAILED` \| `ERROR` \| `SKIPPED` \| `UNKNOWN`
@@ -3922,6 +3987,18 @@ Reads the content of the given web page and returns it as markdown, together wit
 | `projectName` | `String` |
 | `filePath` | `String` |
 | `line` | `Integer` |
+
+### `WorkspaceOverviewResponsePackageOverview`
+
+| Field | Type |
+|---|---|
+| `packageName` | `String` |
+| `typeCount` | `int` |
+| `typeNames` | `String`[] |
+
+### `McpSchemaRole`
+
+`USER` \| `ASSISTANT`
 
 ### `StackTraceResponseVariable`
 
@@ -3938,6 +4015,18 @@ Reads the content of the given web page and returns it as markdown, together wit
 | `label` | `String` |
 | `terminated` | `boolean` |
 | `pid` | `Long` |
+
+### `BreakpointsResponseKind`
+
+`LINE` \| `METHOD` \| `WATCHPOINT` \| `EXCEPTION` \| `CLASS_PREPARE` \| `OTHER`
+
+### `BreakpointsResponseSuspendPolicy`
+
+`THREAD` \| `VM`
+
+### `BreakpointsResponseConditionSuspendWhen`
+
+`TRUE` \| `VALUE_CHANGES`
 
 ### `TcpIpMessageSearchResponseHit`
 

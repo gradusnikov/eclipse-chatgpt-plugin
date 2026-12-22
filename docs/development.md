@@ -76,10 +76,10 @@ public String normalizeZone(
 - Use `confirm` for an action requiring a confirmation question and `longExecution = true` for work that may outlive a call. See [request flow](architecture.md#from-an-http-request-to-a-tool).
 - For a new server, annotate the class with `@Creatable` and `@McpServer` and register it in [McpServerBuiltins](../plugins/com.github.gradusnikov.eclipse.plugin.assistai.mcp/src/com/github/gradusnikov/eclipse/assistai/mcp/McpServerBuiltins.java). Keep server code independent of chat classes and resources.
 
-Test valid and invalid arguments, then regenerate the [API reference](../plugins/com.github.gradusnikov.eclipse.plugin.assistai.mcp/docs/mcp-api.md) with [the generator](../tools/generate-mcp-api.sh). Review the generated diff. The regular `McpApiDocPDETest` checks that the reference matches the annotations.
+Test valid and invalid arguments, then regenerate the [API reference](../plugins/com.github.gradusnikov.eclipse.plugin.assistai.mcp/docs/mcp-api.md) with [the generator](.bash tools/generate-mcp-api.sh). Review the generated diff. The regular `McpApiDocPDETest` checks that the reference matches the annotations.
 
 ```bash
-./tools/generate-mcp-api.sh
+bash tools/generate-mcp-api.sh
 ```
 
 ## Before changing bundle ownership

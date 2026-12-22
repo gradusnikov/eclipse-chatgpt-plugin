@@ -11,6 +11,7 @@ import com.github.gradusnikov.eclipse.assistai.mcp.elicitation.ConfirmationPolic
 import com.github.gradusnikov.eclipse.assistai.mcp.http.HttpMcpServerPreferences;
 import com.github.gradusnikov.eclipse.assistai.mcp.http.HttpMcpServerPreferencesProvider;
 import com.github.gradusnikov.eclipse.assistai.mcp.http.HttpMcpServerRegistry;
+import com.github.gradusnikov.eclipse.assistai.mcp.services.McpEditorSettings;
 
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
@@ -53,7 +54,8 @@ public class McpHttpServerPreferencePresenter
      * @param responseFormat how tool results are represented
      */
     public void savePreferences(int port, String hostname, String token, String toolPrefix, boolean enabled, ToolResponseFormat responseFormat,
-            ConfirmationPolicy confirmationPolicy, int confirmationTimeoutSeconds)
+            ConfirmationPolicy confirmationPolicy, int confirmationTimeoutSeconds, McpEditorSettings editorSettings,
+            boolean progressViewJobs)
     {
         HttpMcpServerPreferences preferences = new HttpMcpServerPreferences(port, hostname, token, toolPrefix);
         preferencesProvider.save(preferences);
@@ -62,6 +64,10 @@ public class McpHttpServerPreferencePresenter
         // Both settings are read when a confirmation is asked, by the HTTP servers and
         // the in-Eclipse chat alike, so they apply without rebuilding anything.
         preferencesProvider.saveConfirmation(confirmationPolicy, confirmationTimeoutSeconds);
+        // Read at each edit, so it too applies without a restart.
+        preferencesProvider.saveEditorSettings(editorSettings);
+        // Read at every long tool call, so it applies to the next one.
+        preferencesProvider.setProgressViewJobs(progressViewJobs);
         
         logger.info( "MCP Http server preferences updated" );
         initializeView( view );
@@ -110,6 +116,8 @@ public class McpHttpServerPreferencePresenter
             view.updateHttpMcpEnbled( preferencesProvider.isEnabled() );
             view.updateResponseFormat( preferencesProvider.getResponseFormat() );
             view.updateConfirmation( preferencesProvider.getConfirmationPolicy(), preferencesProvider.getConfirmationTimeoutSeconds() );
+            view.updateEditorSettings( preferencesProvider.getEditorSettings() );
+            view.updateProgressViewJobs( preferencesProvider.isProgressViewJobs() );
             showStatus();
         }
     }

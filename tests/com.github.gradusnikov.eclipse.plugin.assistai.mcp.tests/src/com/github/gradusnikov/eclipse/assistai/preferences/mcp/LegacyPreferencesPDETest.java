@@ -54,6 +54,22 @@ class LegacyPreferencesPDETest
     }
 
     @Test
+    void importsEditorAndProgressPreferences()
+    {
+        old.put( ASSISTAI_MCP_EDITOR_POLICY, "KEEP_AT_MOST_N" );
+        old.putInt( ASSISTAI_MCP_EDITOR_KEEP_MAX, 4 );
+        old.putBoolean( ASSISTAI_MCP_EDITOR_BRING_TO_FRONT, false );
+        old.putBoolean( ASSISTAI_MCP_PROGRESS_VIEW_JOBS, true );
+
+        LegacyPreferences.migrate( old, target );
+
+        assertEquals( "KEEP_AT_MOST_N", target.get( ASSISTAI_MCP_EDITOR_POLICY, null ) );
+        assertEquals( 4, target.getInt( ASSISTAI_MCP_EDITOR_KEEP_MAX, 0 ) );
+        assertFalse( target.getBoolean( ASSISTAI_MCP_EDITOR_BRING_TO_FRONT, true ) );
+        assertTrue( target.getBoolean( ASSISTAI_MCP_PROGRESS_VIEW_JOBS, false ) );
+    }
+
+    @Test
     void explicitFormatAndExistingSettingsWin()
     {
         old.put( "AssistAIDefinedModels", "[{\"uid\":\"first\",\"toolResponseFormat\":\"JSON\"}]" );

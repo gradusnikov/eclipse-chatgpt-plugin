@@ -10,7 +10,7 @@ On the first start of the MCP bundle, [LegacyPreferences](../plugins/com.github.
 
 | Data | Where to find it after the update |
 | --- | --- |
-| Host, port, HTTP enablement, token, prefix and confirmation policy | **AssistAI → HTTP MCP Server** |
+| Host, port, HTTP enablement, token, prefix, confirmations, editor settings and Progress view option | **AssistAI → HTTP MCP Server** |
 | Built-in server and tool selections | **AssistAI → MCP Servers** |
 | Extra process definitions | **AssistAI → External MCP Servers** when chat is installed |
 | File exclusions and memory path | **AssistAI → File Access** and the top-level **AssistAI** page |

@@ -12,12 +12,14 @@ Execute JUnit tests and Maven builds using Eclipse's built-in infrastructure.
 
 Tools are named here without the prefix your client adds for the server it reached them on.
 
-- On this server (`eclipse-ide`): `runJUnitTests`, `getOperationStatus`, `findTestClasses`, `runMavenBuild`, `getConsoleOutput`, `getEffectivePom`, `listMavenProjects`, `getProjectDependencies`, `getCompilationErrors`
+- On this server (`eclipse-ide`): `runJUnitTests`, `getOperationStatus`, `listTestRuns`, `getTestRunResults`, `findTestClasses`, `runMavenBuild`, `getConsoleOutput`, `getEffectivePom`, `listMavenProjects`, `getProjectDependencies`, `getCompilationErrors`
 - On `eclipse-pde`: `runJUnitPluginTests`, `getOperationStatus`, `getActiveTarget`, `reloadTarget`
 
 ## Test Tools
 
 - **runJUnitTests** — Run plain JUnit tests. The scope follows from the arguments: `projectName` alone runs every test in the project, `packageName` one package, `className` (fully qualified) one class, and `className` + `methodName` a single method. Optional `timeout` (seconds, default: 60), `withCoverage`, `launcherName` and `junitVersion`. If the run outlasts the timeout you get an `operationId`; poll it with `getOperationStatus`.
+- **listTestRuns** — List the runs in Eclipse's JUnit view, including those the user or another client started.
+- **getTestRunResults** — Results of one of those runs (`runId`), or of a JUnit XML file (`file`, absolute path), such as Maven Surefire writes. `showInJUnitView` also shows the file to the user.
 - **findTestClasses** — Find and classify tests as plain JUnit or PDE harness tests. PDE tests must use the `*PDETest.java` naming convention; likely harness-dependent misnamed tests are reported as warnings.
 
 ## PDE Harness Tests
