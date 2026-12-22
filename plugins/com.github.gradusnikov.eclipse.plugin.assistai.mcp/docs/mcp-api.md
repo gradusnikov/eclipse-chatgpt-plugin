@@ -1578,7 +1578,11 @@ Lists all saved launch configurations in the workspace (name, type, and for Java
 
 ### `removeAllBreakpoints`
 
-Removes all breakpoints from the workspace.
+Removes breakpoints from the workspace. Without projectNames (or with a blank value) every breakpoint is removed. With projectNames only breakpoints whose source project is one of the named open projects are removed; breakpoints in other projects and breakpoints whose project cannot be resolved are left alone. projectNames are comma-separated exact names of open projects (use listProjects); an unknown or closed name is rejected before anything is removed. The result says how many breakpoints were removed and, when scoped, how many breakpoints outside the named projects were left.
+
+| Parameter | Type | | Description |
+|---|---|---|---|
+| `projectNames` | string |  | Comma-separated exact names of open projects whose breakpoints to remove (use listProjects to find them). Omit or leave blank to remove every breakpoint in the workspace |
 
 **Returns** `String`
 
