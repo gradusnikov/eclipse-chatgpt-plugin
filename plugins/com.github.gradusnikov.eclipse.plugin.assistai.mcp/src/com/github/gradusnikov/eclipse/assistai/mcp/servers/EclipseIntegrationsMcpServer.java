@@ -854,34 +854,40 @@ public class EclipseIntegrationsMcpServer
     // Search Service Tools
 
     @Tool( name = "fileSearch", longExecution = true, description = "Searches for a plain substring in workspace files using Eclipse's text search engine. "
-            + "Each match reports projectName, filePath and a 1-based lineNumber, which can be passed straight to the reading and editing tools.",
+            + "Each match reports projectName, filePath and a 1-based lineNumber, which can be passed straight to the reading and editing tools. "
+            + "Pass projectNames to narrow the search to the named open projects; omit it to search every open project.",
             type = "object", outputType = SearchResponse.class )
     public SearchResponse fileSearch(
             @ToolParam( name = "containingText", description = "Text that must be contained in a line (plain substring, not regex)", required = true )
             String containingText,
             @ToolParam( name = "fileNamePatterns", description = "Optional comma-separated file name patterns (e.g. \"*.java,*.xml\"). If omitted, all files are searched.", required = false )
             String fileNamePatterns,
+            @ToolParam( name = "projectNames", description = "Optional comma-separated exact names of open projects to search (use listProjects to find them). If omitted, all open projects are searched.", required = false )
+            String projectNames,
             @ToolParam( name = "maxResults", type = "integer", description = "Maximum number of matches to return (default: 200). The response reports whether it was truncated.", required = false )
             String maxResults )
     {
         String[] patterns = splitFileNamePatterns( fileNamePatterns );
         return SearchResponse.from( containingText,
-                searchService.fileSearch( containingText, patterns ), searchLimit( maxResults ) );
+                searchService.fileSearch( containingText, patterns, projectNames ), searchLimit( maxResults ) );
     }
 
     @Tool( name = "fileSearchRegExp", longExecution = true, description = "Searches workspace files using a Java regular expression via Eclipse's text search engine. "
-            + "Each match reports projectName, filePath and a 1-based lineNumber.",
+            + "Each match reports projectName, filePath and a 1-based lineNumber. "
+            + "Pass projectNames to narrow the search to the named open projects; omit it to search every open project.",
             type = "object", outputType = SearchResponse.class )
     public SearchResponse fileSearchRegExp( @ToolParam( name = "pattern", description = "Java regular expression", required = true )
     String pattern,
             @ToolParam( name = "fileNamePatterns", description = "Optional comma-separated file name patterns (e.g. \"*.java,*.xml\"). If omitted, all files are searched.", required = false )
             String fileNamePatterns,
+            @ToolParam( name = "projectNames", description = "Optional comma-separated exact names of open projects to search (use listProjects to find them). If omitted, all open projects are searched.", required = false )
+            String projectNames,
             @ToolParam( name = "maxResults", type = "integer", description = "Maximum number of matches to return (default: 200). The response reports whether it was truncated.", required = false )
             String maxResults )
     {
         String[] patterns = splitFileNamePatterns( fileNamePatterns );
         return SearchResponse.from( pattern,
-                searchService.fileSearchRegExp( pattern, patterns ), searchLimit( maxResults ) );
+                searchService.fileSearchRegExp( pattern, patterns, projectNames ), searchLimit( maxResults ) );
     }
 
     /** Matches are capped by default: a workspace-wide search can return thousands. */

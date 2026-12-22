@@ -5,9 +5,11 @@ import java.io.IOException;
 import java.nio.charset.Charset;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 import org.apache.commons.lang3.exception.ExceptionUtils;
@@ -68,12 +70,21 @@ public class SearchService
      */
     public List<SearchResult> fileSearch(String containingText, String... fileNamePatterns)
     {
+        return fileSearch(containingText, fileNamePatterns, null);
+    }
+
+    /**
+     * Plain substring search (not regex), narrowed to the comma-separated open project
+     * names when {@code projectNames} is given.
+     */
+    public List<SearchResult> fileSearch(String containingText, String[] fileNamePatterns, String projectNames)
+    {
         if (containingText == null || containingText.isBlank())
         {
             throw new IllegalArgumentException("containingText must not be null/blank");
         }
 
-        return search(Pattern.compile(Pattern.quote(containingText)), fileNamePatterns);
+        return search(Pattern.compile(Pattern.quote(containingText)), resolveRoots(projectNames), fileNamePatterns);
     }
 
     /**
@@ -81,12 +92,21 @@ public class SearchService
      */
     public List<SearchResult> fileSearchRegExp(String pattern, String... fileNamePatterns)
     {
+        return fileSearchRegExp(pattern, fileNamePatterns, null);
+    }
+
+    /**
+     * Regex search using Java {@link Pattern} syntax, narrowed to the comma-separated
+     * open project names when {@code projectNames} is given.
+     */
+    public List<SearchResult> fileSearchRegExp(String pattern, String[] fileNamePatterns, String projectNames)
+    {
         if (pattern == null || pattern.isBlank())
         {
             throw new IllegalArgumentException("pattern must not be null/blank");
         }
 
-        return search(Pattern.compile(pattern), fileNamePatterns);
+        return search(Pattern.compile(pattern), resolveRoots(projectNames), fileNamePatterns);
     }
 
     /**
@@ -270,11 +290,10 @@ public class SearchService
 
     }
 
-    private List<SearchResult> search(Pattern pattern, String... fileNamePatterns)
+    private List<SearchResult> search(Pattern pattern, IResource[] roots, String... fileNamePatterns)
     {
         Objects.requireNonNull(pattern, "pattern");
 
-        IResource[] roots = getOpenProjectsAsRoots();
         if (roots.length == 0)
         {
             return List.of();
@@ -346,6 +365,55 @@ public class SearchService
         {
             return LineOffsets.UNKNOWN;
         }
+    }
+
+    private static IResource[] resolveRoots(String projectNames)
+    {
+        if (projectNames == null || projectNames.isBlank())
+        {
+            return getOpenProjectsAsRoots();
+        }
+
+        Set<String> names = new LinkedHashSet<>();
+        for (String name : projectNames.split(","))
+        {
+            String trimmed = name.trim();
+            if (!trimmed.isEmpty())
+            {
+                names.add(trimmed);
+            }
+        }
+        if (names.isEmpty())
+        {
+            throw new IllegalArgumentException("projectNames names no project: '" + projectNames + "'.");
+        }
+
+        List<IResource> roots = new ArrayList<>();
+        List<String> missing = new ArrayList<>();
+        List<String> closed = new ArrayList<>();
+        for (String name : names)
+        {
+            IProject project = ResourcesPlugin.getWorkspace().getRoot().getProject(name);
+            if (!project.exists())
+            {
+                missing.add(name);
+            }
+            else if (!project.isOpen())
+            {
+                closed.add(name);
+            }
+            else
+            {
+                roots.add(project);
+            }
+        }
+        if (!missing.isEmpty() || !closed.isEmpty())
+        {
+            throw new IllegalArgumentException((missing.isEmpty() ? "" : "No such project: " + String.join(", ", missing) + ". ")
+                    + (closed.isEmpty() ? "" : "Closed, so it cannot be built: " + String.join(", ", closed) + ". ")
+                    + "Use listProjects for the exact names.");
+        }
+        return roots.toArray(IResource[]::new);
     }
 
     private static IResource[] getOpenProjectsAsRoots()
