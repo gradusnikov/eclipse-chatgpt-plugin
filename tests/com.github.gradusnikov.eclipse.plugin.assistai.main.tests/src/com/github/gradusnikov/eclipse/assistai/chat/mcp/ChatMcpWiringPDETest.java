@@ -30,9 +30,14 @@ public class ChatMcpWiringPDETest
         InMemoryMcpClientRetistry clients = ChatPlugin.getDefault().make( InMemoryMcpClientRetistry.class );
         try
         {
-            assertTrue( clients.listClients().containsKey( "time" ), clients.listClients().keySet().toString() );
+            assertTrue( clients.listTools().containsKey( "time" ), clients.listTools().keySet().toString() );
             CountDownLatch restarted = new CountDownLatch( 1 );
-            clients.setRestartListener( restarted::countDown );
+            clients.setStatusListener( () -> {
+                if ( !clients.listTools().containsKey( "time" ) )
+                {
+                    restarted.countDown();
+                }
+            } );
 
             // What the MCP Servers page does, which knows nothing of the chat.
             McpServerRepository repository = Activator.getDefault().make( McpServerRepository.class );
@@ -42,11 +47,11 @@ public class ChatMcpWiringPDETest
                     new ArrayList<>( List.of() ) ) );
 
             assertTrue( restarted.await( 60, TimeUnit.SECONDS ), "the chat did not notice the change" );
-            assertFalse( clients.listClients().containsKey( "time" ), "a server that was turned off is still offered to the chat" );
+            assertFalse( clients.listTools().containsKey( "time" ), "a server that was turned off is still offered to the chat" );
         }
         finally
         {
-            clients.setRestartListener( null );
+            clients.setStatusListener( null );
             store.setValue( McpPreferenceConstants.ASSISTAI_DEFINED_MCP_SERVERS, before );
         }
     }

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Regenerates plugins/com.github.gradusnikov.eclipse.plugin.assistai.main/docs/mcp-api.md
+# Regenerates plugins/com.github.gradusnikov.eclipse.plugin.assistai.mcp/docs/mcp-api.md
 # from the @McpServer / @Tool / @ToolParam annotations.
 #
 # The generator reflects over the annotations rather than parsing source, so it needs
@@ -16,7 +16,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-readonly DOC="plugins/com.github.gradusnikov.eclipse.plugin.assistai.main/docs/mcp-api.md"
+readonly DOC="plugins/com.github.gradusnikov.eclipse.plugin.assistai.mcp/docs/mcp-api.md"
 
 echo "Regenerating ${DOC} from the tool annotations..."
 
@@ -24,7 +24,7 @@ echo "Regenerating ${DOC} from the tool annotations..."
 # artifact before it builds the module that produces it, so a narrowed reactor fails with
 # "Could not resolve target platform specification artifact" on any machine that has not
 # already installed that artifact into ~/.m2.
-mvn --batch-mode --quiet \
+./mvnw --batch-mode --quiet \
     -Dtest=McpApiDocPDETest \
     -DfailIfNoTests=false \
     -DupdateMcpApiDoc=true \

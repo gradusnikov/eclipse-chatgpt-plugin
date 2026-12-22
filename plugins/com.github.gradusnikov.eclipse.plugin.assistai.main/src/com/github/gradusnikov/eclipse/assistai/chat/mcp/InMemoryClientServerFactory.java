@@ -15,7 +15,6 @@ import com.github.gradusnikov.eclipse.assistai.mcp.elicitation.DialogElicitation
 
 import io.modelcontextprotocol.client.McpClient;
 import io.modelcontextprotocol.client.McpSyncClient;
-import io.modelcontextprotocol.json.schema.jackson2.JacksonJsonSchemaValidatorSupplier;
 import io.modelcontextprotocol.server.McpSyncServer;
 import io.modelcontextprotocol.spec.McpClientTransport;
 import io.modelcontextprotocol.spec.McpSchema;
@@ -124,7 +123,7 @@ public class InMemoryClientServerFactory
                 // A tools/call may now wait on a person; the 20 s SDK default would
                 // abandon the call while the confirmation dialog is still open.
                 .requestTimeout( clientRequestTimeout() )
-                .jsonSchemaValidator( new JacksonJsonSchemaValidatorSupplier().get() )
+                .jsonSchemaValidator( McpServerFactory.createStrictJsonSchemaValidator() )
                 .build();
         return client;
     }

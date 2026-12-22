@@ -2,12 +2,17 @@ package com.github.gradusnikov.eclipse.assistai.chat.mcp;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.reflect.Field;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import org.eclipse.core.runtime.ILog;
 import org.eclipse.e4.ui.di.UISynchronize;
@@ -27,15 +32,18 @@ import org.eclipse.ui.PlatformUI;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
 import com.github.gradusnikov.eclipse.assistai.mcp.McpServerBuiltins;
 import com.github.gradusnikov.eclipse.assistai.mcp.McpServerDescriptor;
 import com.github.gradusnikov.eclipse.assistai.mcp.McpServerDescriptor.EnvironmentVariable;
+import com.github.gradusnikov.eclipse.assistai.mcp.McpServerDescriptor.Status;
+import com.github.gradusnikov.eclipse.assistai.mcp.McpServerFactory;
 import com.github.gradusnikov.eclipse.assistai.mcp.McpServerRepository;
-
-import io.modelcontextprotocol.client.McpSyncClient;
+import com.github.gradusnikov.eclipse.assistai.mcp.operations.OperationRegistry;
 
 /** The External MCP Servers page, operated through its widgets, over servers kept in memory. */
+@Timeout( 60 )
 public class ExternalMcpServersPagePDETest
 {
     private static final McpServerDescriptor BUILT_IN = new McpServerDescriptor( "b", "builtin", "", List.of(), true, true, List.of() );
@@ -45,8 +53,14 @@ public class ExternalMcpServersPagePDETest
 
     private final Display             display = PlatformUI.getWorkbench().getDisplay();
     private final List<String>        errors  = new ArrayList<>();
-    private List<McpServerDescriptor> stored  = new ArrayList<>( List.of( BUILT_IN, FIRST, SECOND ) );
-    private Runnable                  restartListener;
+    /** What went wrong in updates queued for the UI thread, where nobody else would notice. */
+    private final List<Throwable>     failures = new CopyOnWriteArrayList<>();
+    private final List<Thread>        askers  = new CopyOnWriteArrayList<>();
+    private volatile List<McpServerDescriptor> stored = new ArrayList<>( List.of( BUILT_IN, FIRST, SECOND ) );
+    /** Held up here, a server is one that takes long to answer. */
+    private volatile CountDownLatch   answer  = new CountDownLatch( 0 );
+    private volatile Runnable         statusListener;
+    private ExternalMcpServersPresenter presenter;
     private Shell                     shell;
     private ExternalMcpServersPage    page;
 
@@ -74,18 +88,28 @@ public class ExternalMcpServersPagePDETest
                 stored = new ArrayList<>( servers );
             }
         };
-        var clients = new InMemoryMcpClientRetistry()
+        var factory = new InMemoryClientServerFactory( new McpServerFactory( log, new OperationRegistry() ), new InMemoryTransport( log ) );
+        var clients = new InMemoryMcpClientRetistry( log, factory, repository )
         {
             @Override
-            public Map<String, McpSyncClient> listClients()
+            public Status status( McpServerDescriptor server )
             {
-                return Map.of();
+                askers.add( Thread.currentThread() );
+                try
+                {
+                    answer.await( 30, TimeUnit.SECONDS );
+                }
+                catch ( InterruptedException e )
+                {
+                    Thread.currentThread().interrupt();
+                }
+                return server.enabled() ? Status.RUNNING : Status.NOT_CONNECTED;
             }
 
             @Override
-            public void setRestartListener( Runnable listener )
+            public void setStatusListener( Runnable listener )
             {
-                restartListener = listener;
+                statusListener = listener;
             }
         };
         page = new ExternalMcpServersPage()
@@ -96,10 +120,34 @@ public class ExternalMcpServersPagePDETest
                 errors.add( message );
             }
         };
-        page.init( new ExternalMcpServersPresenter( clients, repository, log ), new UISynchronize()
+        presenter = new ExternalMcpServersPresenter( clients, repository )
+        {
+            @Override
+            public void registerView( ExternalMcpServersPage view )
+            {
+                // A check started for the page can be faster than the page.
+                view.showStatus( Map.of( FIRST, Status.STARTING ) );
+                super.registerView( view );
+            }
+        };
+        page.init( presenter, new UISynchronize()
         {
             @Override public void syncExec( Runnable r ) { display.syncExec( r ); }
-            @Override public void asyncExec( Runnable r ) { display.asyncExec( r ); }
+            @Override
+            public void asyncExec( Runnable r )
+            {
+                display.asyncExec( () -> {
+                    try
+                    {
+                        r.run();
+                    }
+                    catch ( RuntimeException e )
+                    {
+                        failures.add( e );
+                    }
+                } );
+            }
+
             @Override protected boolean isUIThread( Thread t ) { return display.getThread() == t; }
             @Override protected void showBusyWhile( Runnable r ) { r.run(); }
             @Override protected boolean dispatchEvents() { return false; }
@@ -114,7 +162,9 @@ public class ExternalMcpServersPagePDETest
     @AfterEach
     public void close()
     {
+        answer.countDown();
         ui( () -> shell.dispose() );
+        assertEquals( List.of(), failures );
     }
 
     /** Runs on the UI thread and then lets the updates it queued run as well. */
@@ -260,8 +310,9 @@ public class ExternalMcpServersPagePDETest
         select( 1 );
         type( "second", "half typed" );
 
-        restartListener.run();
-        ui( () -> {} );
+        askers.clear();
+        statusListener.run();
+        waitForStatus( 0, "RUNNING" );
 
         ui( () -> assertEquals( 1, servers().getSelectionIndex() ) );
         assertTrue( ok() );
@@ -269,11 +320,95 @@ public class ExternalMcpServersPagePDETest
     }
 
     @Test
-    public void aRestartThatEndsAfterThePageWasClosedIsHarmless()
+    public void aRestartThatEndsAfterThePageWasClosedIsHarmless() throws Exception
     {
-        ui( () -> shell.dispose() );
+        waitForStatus( 0, "RUNNING" );
+        Runnable listener = statusListener;
+        answer = new CountDownLatch( 1 );
+        askers.clear();
+        listener.run();
+        waitUntilAsked();
 
-        restartListener.run();
+        ui( () -> shell.dispose() );
+        assertNull( statusListener, "the servers do not keep a closed page" );
+
+        answer.countDown();
+        page.showStatus( Map.of( FIRST, Status.FAILED ) );
+        listener.run();
+        Thread.sleep( 300 );
         ui( () -> {} );
+    }
+
+    private String status( int server )
+    {
+        String[] status = new String[1];
+        ui( () -> status[0] = servers().getItem( server ).getText( 1 ) );
+        return status[0];
+    }
+
+    private void waitForStatus( int server, String expected )
+    {
+        Instant deadline = Instant.now().plusSeconds( 20 );
+        while ( !expected.equals( status( server ) ) && Instant.now().isBefore( deadline ) )
+        {
+            Thread.onSpinWait();
+        }
+        assertEquals( expected, status( server ) );
+    }
+
+    private void waitUntilAsked() throws InterruptedException
+    {
+        Instant deadline = Instant.now().plusSeconds( 20 );
+        while ( askers.isEmpty() )
+        {
+            assertTrue( Instant.now().isBefore( deadline ), "nobody asked for the status" );
+            Thread.sleep( 10 );
+        }
+    }
+
+    @Test
+    public void theUiThreadDoesNotWaitForTheServers() throws Exception
+    {
+        waitForStatus( 0, "RUNNING" );
+        answer = new CountDownLatch( 1 );
+        askers.clear();
+        statusListener.run();
+        waitUntilAsked();
+
+        // The check is stuck now, with the settings as they were. The page goes on working.
+        ui( () -> presenter.setServerEnabled( FIRST.uid(), false ) );
+        ui( () -> assertFalse( servers().getItem( 0 ).getChecked() ) );
+        assertEquals( "", status( 0 ), "what was found out before is not true of the changed server" );
+
+        answer.countDown();
+        waitForStatus( 0, "NOT_CONNECTED" );
+        ui( () -> assertFalse( servers().getItem( 0 ).getChecked() ) );
+        assertFalse( askers.contains( display.getThread() ) );
+    }
+
+    @Test
+    public void aLateStatusDoesNotUndoAnEdit()
+    {
+        answer = new CountDownLatch( 1 );
+        ui( () -> presenter.setServerEnabled( FIRST.uid(), false ) );
+
+        page.showStatus( Map.of( FIRST, Status.RUNNING, SECOND, Status.FAILED ) );
+
+        assertEquals( "", status( 0 ), "that was the server before it was turned off" );
+        assertEquals( "FAILED", status( 1 ) );
+        ui( () -> assertFalse( servers().getItem( 0 ).getChecked() ) );
+    }
+
+    @Test
+    public void savingTheDetailsKeepsAServerTurnedOnMeanwhile()
+    {
+        select( 1 );
+        type( "second", "run something else" );
+        ui( () -> presenter.setServerEnabled( SECOND.uid(), true ) );
+
+        assertTrue( ok() );
+
+        assertEquals( "run something else", stored.get( 2 ).command() );
+        assertTrue( stored.get( 2 ).enabled() );
     }
 }

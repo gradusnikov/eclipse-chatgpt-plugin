@@ -2,6 +2,7 @@ package com.github.gradusnikov.eclipse.assistai.chat.mcp;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import org.eclipse.e4.core.contexts.IEclipseContext;
 import org.eclipse.e4.ui.di.UISynchronize;
@@ -32,7 +33,7 @@ import org.eclipse.ui.IWorkbenchPreferencePage;
 import com.github.gradusnikov.eclipse.assistai.chat.ChatPlugin;
 import com.github.gradusnikov.eclipse.assistai.mcp.McpServerDescriptor;
 import com.github.gradusnikov.eclipse.assistai.mcp.McpServerDescriptor.EnvironmentVariable;
-import com.github.gradusnikov.eclipse.assistai.mcp.McpServerDescriptor.McpServerDescriptorWithStatus;
+import com.github.gradusnikov.eclipse.assistai.mcp.McpServerDescriptor.Status;
 
 /**
  * Preference page for the MCP servers the user adds for the chat.
@@ -58,6 +59,12 @@ public class ExternalMcpServersPage extends PreferencePage implements IWorkbench
     private Button                      editEnvButton;
 
     private Button                      removeEnvButton;
+
+    /**
+     * What was last found out, by the very settings it was found out for: a status that
+     * arrives after its server was edited or toggled does not match the row any more.
+     */
+    private Map<McpServerDescriptor, Status> status = Map.of();
 
     private List<EnvironmentVariable>   environment = new ArrayList<>();
 
@@ -95,6 +102,7 @@ public class ExternalMcpServersPage extends PreferencePage implements IWorkbench
         sashForm.setWeights( 1, 2 );
 
         showDetails( null, false );
+        sashForm.addDisposeListener( event -> presenter.unregisterView( this ) );
         presenter.registerView( this );
         return sashForm;
     }
@@ -108,8 +116,8 @@ public class ExternalMcpServersPage extends PreferencePage implements IWorkbench
         serverViewer.getTable().setLayoutData( new GridData( SWT.FILL, SWT.FILL, true, true ) );
         serverViewer.getTable().setHeaderVisible( true );
         serverViewer.setContentProvider( ArrayContentProvider.getInstance() );
-        addColumn( serverViewer, "Name", 245, server -> ( (McpServerDescriptorWithStatus) server ).descriptor().name() );
-        addColumn( serverViewer, "Status", 120, server -> ( (McpServerDescriptorWithStatus) server ).status().name() );
+        addColumn( serverViewer, "Name", 245, server -> ( (McpServerDescriptor) server ).name() );
+        addColumn( serverViewer, "Status", 120, server -> status.containsKey( server ) ? status.get( server ).name() : "" );
         serverViewer.addPostSelectionChangedListener( event -> {
             if ( selectedServer() != null )
             {
@@ -117,7 +125,7 @@ public class ExternalMcpServersPage extends PreferencePage implements IWorkbench
             }
         } );
         serverViewer.addCheckStateListener(
-                event -> presenter.setServerEnabled( ( (McpServerDescriptorWithStatus) event.getElement() ).descriptor(), event.getChecked() ) );
+                event -> presenter.setServerEnabled( ( (McpServerDescriptor) event.getElement() ).uid(), event.getChecked() ) );
 
         Composite buttons = createButtons( composite );
         addButton( buttons, "Add", () -> {
@@ -229,7 +237,7 @@ public class ExternalMcpServersPage extends PreferencePage implements IWorkbench
 
     private McpServerDescriptor selectedServer()
     {
-        return serverViewer.getStructuredSelection().getFirstElement() instanceof McpServerDescriptorWithStatus server ? server.descriptor() : null;
+        return serverViewer.getStructuredSelection().getFirstElement() instanceof McpServerDescriptor server ? server : null;
     }
 
     /**
@@ -281,7 +289,7 @@ public class ExternalMcpServersPage extends PreferencePage implements IWorkbench
             showError( "Command cannot be empty" );
             return false;
         }
-        if ( !presenter.saveServer( shownServer, name, command, List.copyOf( environment ) ) )
+        if ( !presenter.saveServer( shownServer == null ? null : shownServer.uid(), name, command, List.copyOf( environment ) ) )
         {
             return false;
         }
@@ -299,12 +307,8 @@ public class ExternalMcpServersPage extends PreferencePage implements IWorkbench
         return !name.equals( shownServer.name() ) || !command.equals( shownServer.command() ) || !environment.equals( shownServer.environmentVariables() );
     }
 
-    /**
-     * Shows the servers and keeps the selection. May be called from any thread, and after
-     * the page was closed: the servers restart in the background and report when they are
-     * done.
-     */
-    void showServers( List<McpServerDescriptorWithStatus> servers )
+    /** Shows the servers and keeps the selection. */
+    void showServers( List<McpServerDescriptor> servers )
     {
         uiSync.asyncExec( () -> {
             if ( serverViewer.getControl().isDisposed() )
@@ -313,9 +317,30 @@ public class ExternalMcpServersPage extends PreferencePage implements IWorkbench
             }
             McpServerDescriptor selected = selectedServer();
             serverViewer.setInput( servers );
-            servers.forEach( server -> serverViewer.setChecked( server, server.descriptor().enabled() ) );
-            servers.stream().filter( server -> selected != null && server.descriptor().uid().equals( selected.uid() ) ).findFirst()
+            servers.forEach( server -> serverViewer.setChecked( server, server.enabled() ) );
+            servers.stream().filter( server -> selected != null && server.uid().equals( selected.uid() ) ).findFirst()
                     .ifPresent( server -> serverViewer.getTable().setSelection( servers.indexOf( server ) ) );
+        } );
+    }
+
+    /**
+     * Updates the status column and nothing else. May be called from any thread, and after
+     * the page was closed: the servers restart in the background and report when they are
+     * done.
+     */
+    void showStatus( Map<McpServerDescriptor, Status> found )
+    {
+        uiSync.asyncExec( () -> {
+            if ( serverViewer.getControl().isDisposed() )
+            {
+                return;
+            }
+            status = found;
+            // Before the servers are shown there is nothing to update, and the column then reads the field.
+            if ( serverViewer.getInput() instanceof List<?> servers )
+            {
+                serverViewer.update( servers.toArray(), null );
+            }
         } );
     }
 

@@ -22,13 +22,13 @@ import com.github.gradusnikov.eclipse.assistai.chat.mcp.InMemoryClientServerFact
 import com.github.gradusnikov.eclipse.assistai.chat.mcp.InMemoryTransport;
 import com.github.gradusnikov.eclipse.assistai.mcp.McpServerFactory;
 import com.github.gradusnikov.eclipse.assistai.mcp.ToolResponseFormat;
-import com.github.gradusnikov.eclipse.assistai.mcp.elicitation.ConfirmTestTools;
 import com.github.gradusnikov.eclipse.assistai.mcp.elicitation.ConfirmationForm;
 import com.github.gradusnikov.eclipse.assistai.mcp.elicitation.ConfirmationGate;
 import com.github.gradusnikov.eclipse.assistai.mcp.elicitation.ConfirmationPolicy;
 import com.github.gradusnikov.eclipse.assistai.mcp.elicitation.DialogElicitationHandler;
 import com.github.gradusnikov.eclipse.assistai.mcp.elicitation.UserPrompter.Decision;
 import com.github.gradusnikov.eclipse.assistai.mcp.operations.OperationRegistry;
+import com.github.gradusnikov.eclipse.assistai.testsupport.ConfirmTestTools;
 import com.github.gradusnikov.eclipse.assistai.testsupport.DialogExpectation;
 import com.github.gradusnikov.eclipse.assistai.testsupport.TestDialogInterceptor;
 

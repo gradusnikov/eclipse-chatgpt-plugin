@@ -4,7 +4,7 @@
 
 AssistAI is an Eclipse IDE plugin that exposes your entire development environment as an **MCP (Model Context Protocol) server**. External AI agents -- Claude Code, OpenAI Codex, Claude Desktop, or any MCP-compatible client -- can read, navigate, edit, build, test, run, and debug your Java projects directly through Eclipse, preserving workspace sync, local history, and incremental compilation.
 
-AssistAI also includes a built-in LLM chat view for quick inline interactions with any supported model.
+The optional AssistAI chat plug-in adds a chat view and code completion. It uses the same Eclipse tools through an in-memory connection, even when HTTP is disabled.
 
 ## Why MCP through Eclipse?
 
@@ -364,7 +364,13 @@ Changes are stored at once, and the servers restart by themselves a moment later
 
 ### Tool Result Format
 
-*Tool Results* under *Window > Preferences > Assist AI > HTTP MCP Server* decides whether external agents receive the result of a tool as text, as structured JSON, or both. The chat uses the setting of its model instead.
+*Tool Results* under *Window > Preferences > Assist AI > HTTP MCP Server* decides what external agents receive from tools that have a structured result:
+
+- **Plain** (default) -- text, and the same data as `structuredContent`
+- **JSON** -- `structuredContent` without the text
+- **Both** -- the same results as Plain, and `tools/list` also advertises an output schema for them
+
+Tools that only return text or images do so with every setting. The chat uses the setting of its model instead, which decides whether the text, the JSON, or both enter the conversation.
 
 ### Adding External MCP Servers
 
@@ -550,11 +556,13 @@ Drag the button below into your running Eclipse workspace:
 
 1. In Eclipse, open *Help > Install New Software*
 2. Click *Add*, enter `AssistAI` as Name and `https://gradusnikov.github.io/eclipse-chatgpt-plugin/` as Location
-3. Select "Assist AI" from the plugin list and proceed through the wizard
+3. Select **AssistAI MCP Server** for the server alone, or **Assist AI** for the server and chat together. Proceed through the wizard.
 4. Accept certificate warnings (self-signed plugin)
+
+Existing Assist AI installations keep both plug-ins on upgrade. The server imports its previous settings once, including the HTTP token, server list, file access rules and memory file. Chat preferences and history stay in the original workspace location.
 
 ### Initial Setup
 
 1. Open *Window > Preferences > Assist AI*
-2. Configure your models in *Preferences > Assist AI > Models*
+2. If you installed chat, configure your models in *Preferences > Assist AI > Models*
 3. To use with external agents, enable the HTTP MCP Server (see above)

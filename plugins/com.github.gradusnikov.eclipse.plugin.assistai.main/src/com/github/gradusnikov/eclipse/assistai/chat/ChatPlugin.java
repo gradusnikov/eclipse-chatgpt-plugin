@@ -1,8 +1,7 @@
 package com.github.gradusnikov.eclipse.assistai.chat;
 
-import org.eclipse.core.runtime.ILog;
-import org.eclipse.core.runtime.IPath;
-import org.eclipse.jface.preference.IPreferenceStore;
+import org.eclipse.ui.plugin.AbstractUIPlugin;
+import org.osgi.framework.BundleContext;
 
 import com.github.gradusnikov.eclipse.assistai.Activator;
 import com.github.gradusnikov.eclipse.assistai.chat.mcp.ExternalMcpServersPresenter;
@@ -10,40 +9,31 @@ import com.github.gradusnikov.eclipse.assistai.models.ModelApiDescriptorReposito
 import com.github.gradusnikov.eclipse.assistai.preferences.models.ModelListPreferencePresenter;
 import com.github.gradusnikov.eclipse.assistai.preferences.prompts.PromptsPreferencePresenter;
 
-/**
- * What the chat needs from its plug-in.
- * <p>
- * The chat and the MCP server still share one plug-in and its {@link Activator}. Keeping the
- * chat's part here means that only this class changes when the chat gets its own (#179).
- */
-public final class ChatPlugin
+/** The existing bundle ID keeps the chat preferences and history in their original locations. */
+public final class ChatPlugin extends AbstractUIPlugin
 {
-    private static final ChatPlugin INSTANCE = new ChatPlugin();
+    private static volatile ChatPlugin plugin;
 
-    private ChatPlugin()
+    @Override
+    public void start( BundleContext context ) throws Exception
     {
+        super.start( context );
+        plugin = this;
+    }
+
+    @Override
+    public void stop( BundleContext context ) throws Exception
+    {
+        plugin = null;
+        super.stop( context );
     }
 
     public static ChatPlugin getDefault()
     {
-        return INSTANCE;
+        return plugin;
     }
 
-    public IPreferenceStore getPreferenceStore()
-    {
-        return Activator.getDefault().getPreferenceStore();
-    }
-
-    public ILog getLog()
-    {
-        return Activator.getDefault().getLog();
-    }
-
-    public IPath getStateLocation()
-    {
-        return Activator.getDefault().getStateLocation();
-    }
-
+    /** Use the same workbench context as the servers so both see the same resource cache. */
     public <T> T make( Class<T> type )
     {
         return Activator.getDefault().make( type );

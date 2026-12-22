@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?eclipse version="3.4"?>
+<plugin>
+
+   <extension point="org.eclipse.ui.preferencePages">
+      <!-- MCP server -->
+      <page
+            id="com.github.gradusnikov.eclipse.assistai.preferences.OpenAIPreferencePage"
+            name="AssistAI"
+            class="com.github.gradusnikov.eclipse.assistai.preferences.mcp.AssistAiPreferencePage">
+      </page>
+      <page
+            id="com.github.gradusnikov.eclipse.assistai.preferences.McpHttpServerPreferencePage"
+            name="HTTP MCP Server"
+            category="com.github.gradusnikov.eclipse.assistai.preferences.OpenAIPreferencePage"
+            class="com.github.gradusnikov.eclipse.assistai.preferences.mcp.McpHttpServerPreferencePage">
+      </page>
+      <page
+            id="com.github.gradusnikov.eclipse.assistai.preferences.McpServerPreferencePage"
+            name="MCP Servers"
+            category="com.github.gradusnikov.eclipse.assistai.preferences.OpenAIPreferencePage"
+            class="com.github.gradusnikov.eclipse.assistai.preferences.mcp.McpServerPreferencePage">
+      </page>
+      <page
+            id="com.github.gradusnikov.eclipse.assistai.preferences.AiAccessPreferencePage"
+            name="File Access"
+            category="com.github.gradusnikov.eclipse.assistai.preferences.OpenAIPreferencePage"
+            class="com.github.gradusnikov.eclipse.assistai.preferences.mcp.AiAccessPreferencePage">
+      </page>
+   </extension>
+   <extension point="org.eclipse.core.runtime.preferences">
+      <initializer
+            class="com.github.gradusnikov.eclipse.assistai.preferences.mcp.McpPreferenceInitializer">
+      </initializer>
+   </extension>
+   <extension point="org.eclipse.ui.startup">
+       <startup class="com.github.gradusnikov.eclipse.assistai.PluginStartup"/>
+   </extension>
+   <extension point="org.eclipse.debug.core.launchConfigurationTypes">
+      <launchConfigurationType
+            delegate="com.github.gradusnikov.eclipse.assistai.mcp.services.SelectedJUnitPluginLaunchDelegate"
+            id="com.github.gradusnikov.eclipse.assistai.selectedJUnitPluginTests"
+            modes="run,debug"
+            name="AssistAI Selected JUnit Plug-in Tests"
+            public="false">
+      </launchConfigurationType>
+   </extension>
+
+</plugin>

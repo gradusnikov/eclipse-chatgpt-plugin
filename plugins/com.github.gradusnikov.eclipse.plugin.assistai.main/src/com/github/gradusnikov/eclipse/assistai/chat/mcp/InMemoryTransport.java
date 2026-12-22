@@ -2,8 +2,10 @@ package com.github.gradusnikov.eclipse.assistai.chat.mcp;
 
 import java.util.List;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.Executor;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 
 import org.eclipse.core.runtime.ILog;
@@ -25,7 +27,6 @@ import jakarta.inject.Singleton;
 import reactor.core.publisher.Mono;
 import reactor.core.publisher.Sinks;
 import reactor.core.scheduler.Schedulers;
-import reactor.util.context.Context;
 
 /**
  * An in-memory transport implementation that allows client and server to communicate
@@ -34,12 +35,21 @@ import reactor.util.context.Context;
  * 
  * <p>This implementation creates a pair of transports (client and server) that are linked to each other,
  * with messages from one being delivered to the other.</p>
+ *
+ * <p>Each side has a reader that waits for messages for as long as the side is open. The
+ * readers have virtual threads of their own: on Reactor's bounded elastic scheduler, which
+ * also runs the tools, the idle readers of a few servers would take up all its threads.</p>
  */
 @Singleton
 @Creatable
 public class InMemoryTransport 
 {
+    /** Put into a side's queue to end its reader, which nothing else would wake. Compared by identity. */
+    private static final McpSchema.JSONRPCMessage CLOSE = new McpSchema.JSONRPCNotification( "close" );
+
     private final ILog logger;
+
+    private final AtomicInteger activeReaders = new AtomicInteger();
     
     @Inject
     public InMemoryTransport( ILog logger )
@@ -57,17 +67,13 @@ public class InMemoryTransport
         // Create message queues for bidirectional communication
         BlockingQueue<McpSchema.JSONRPCMessage> clientToServerQueue = new LinkedBlockingQueue<>();
         BlockingQueue<McpSchema.JSONRPCMessage> serverToClientQueue = new LinkedBlockingQueue<>();
-        
-        // Create error sinks
-        Sinks.Many<String> clientErrorSink = Sinks.many().unicast().onBackpressureBuffer();
-        Sinks.Many<String> serverErrorSink = Sinks.many().unicast().onBackpressureBuffer();
 
         // Create the transports
         InMemoryClientTransport clientTransport = new InMemoryClientTransport(
-                serverToClientQueue, clientToServerQueue, clientErrorSink, jsonMapper, logger);
+                serverToClientQueue, clientToServerQueue, jsonMapper, logger, this::startReader);
         
         InMemoryServerTransportProvider serverTransportProvider = new InMemoryServerTransportProvider(
-                jsonMapper, clientToServerQueue, serverToClientQueue, serverErrorSink, logger);
+                jsonMapper, clientToServerQueue, serverToClientQueue, logger, this::startReader);
 
         return new TransportPair(clientTransport, serverTransportProvider);
     }
@@ -80,6 +86,27 @@ public class InMemoryTransport
     public TransportPair createEntangledTransportPair() {
         McpJsonMapperSupplier jsonMapperSupplier = new JacksonMcpJsonMapperSupplier();
         return createTransportPair(jsonMapperSupplier.get());
+    }
+
+    private void startReader( Runnable reader )
+    {
+        activeReaders.incrementAndGet();
+        Thread.ofVirtual().name( "AssistAI in-memory MCP reader" ).start( () -> {
+            try
+            {
+                reader.run();
+            }
+            finally
+            {
+                activeReaders.decrementAndGet();
+            }
+        } );
+    }
+
+    /** @return how many sides of the pairs created here still wait for messages; for tests */
+    int activeReaders()
+    {
+        return activeReaders.get();
     }
 
     /**
@@ -110,29 +137,28 @@ public class InMemoryTransport
         private final BlockingQueue<McpSchema.JSONRPCMessage> inboundQueue;
         private final BlockingQueue<McpSchema.JSONRPCMessage> outboundQueue;
         private final Sinks.Many<McpSchema.JSONRPCMessage> inboundSink;
-        private final Sinks.Many<String> errorSink;
         private final McpJsonMapper jsonMapper;
         private final ILog logger;
+        private final Executor readerThread;
         private volatile boolean isClosing = false;
 
         InMemoryClientTransport(
                 BlockingQueue<McpSchema.JSONRPCMessage> inboundQueue,
                 BlockingQueue<McpSchema.JSONRPCMessage> outboundQueue,
-                Sinks.Many<String> errorSink,
                 McpJsonMapper jsonMapper,
-                ILog logger ) {
+                ILog logger,
+                Executor readerThread ) {
             
             Assert.notNull(inboundQueue, "Inbound queue cannot be null");
             Assert.notNull(outboundQueue, "Outbound queue cannot be null");
-            Assert.notNull(errorSink, "Error sink cannot be null");
             Assert.notNull(jsonMapper, "JsonMapper cannot be null");
             Assert.notNull(logger, "ILog cannot be null");
             
             this.inboundQueue = inboundQueue;
             this.outboundQueue = outboundQueue;
-            this.errorSink = errorSink;
             this.jsonMapper = jsonMapper;
             this.logger = logger;
+            this.readerThread = readerThread;
             this.inboundSink = Sinks.many().unicast().onBackpressureBuffer();
         }
 
@@ -141,30 +167,25 @@ public class InMemoryTransport
             return Mono.fromRunnable(() -> {
                 // Set up message processing
                 setupMessageHandler(handler);
-                
-                // Start a background thread to poll messages from the inbound queue
-                Schedulers.boundedElastic().schedule(() -> {
-                    try {
-                        while (!isClosing) {
-                            McpSchema.JSONRPCMessage message = inboundQueue.take();
-                            if (!inboundSink.tryEmitNext(message).isSuccess() && !isClosing) {
-                                logger.error("Failed to emit inbound message: " + message);
-                                break;
-                            }
-                        }
-                    } catch (InterruptedException e) {
-                        if (!isClosing) {
-                            logger.error("Interrupted while waiting for messages", e);
-                        }
-                        Thread.currentThread().interrupt();
-                    } finally {
-                        if (!isClosing) {
-                            isClosing = true;
-                            inboundSink.tryEmitComplete();
-                        }
-                    }
-                });
+                readerThread.execute(this::readMessages);
             }).subscribeOn(Schedulers.boundedElastic()).then();
+        }
+
+        private void readMessages() {
+            try {
+                McpSchema.JSONRPCMessage message;
+                while ((message = inboundQueue.take()) != CLOSE && !isClosing) {
+                    if (!inboundSink.tryEmitNext(message).isSuccess()) {
+                        logger.error("Failed to emit inbound message: " + message);
+                        break;
+                    }
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } finally {
+                isClosing = true;
+                inboundSink.tryEmitComplete();
+            }
         }
 
         private void setupMessageHandler(Function<Mono<McpSchema.JSONRPCMessage>, Mono<McpSchema.JSONRPCMessage>> handler) {
@@ -181,29 +202,21 @@ public class InMemoryTransport
 
         @Override
         public Mono<Void> sendMessage(McpSchema.JSONRPCMessage message) {
-            return Mono.fromCallable(() -> {
+            return Mono.fromRunnable(() -> {
                 if (isClosing) {
-                    return false;
+                    throw new IllegalStateException("The in-memory MCP client is closed");
                 }
-                try {
-                    outboundQueue.put(message);
-                    return true;
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    return false;
-                }
-            })
-            .flatMap(success -> success ? Mono.empty() : Mono.error(new RuntimeException("Failed to enqueue message")))
-            .subscribeOn(Schedulers.boundedElastic()).then();
+                // Never blocks, the queue is unbounded
+                outboundQueue.add(message);
+            });
         }
 
         @Override
         public Mono<Void> closeGracefully() {
             return Mono.fromRunnable(() -> {
                 isClosing = true;
-                inboundSink.tryEmitComplete();
-                errorSink.tryEmitComplete();
-            }).then().subscribeOn(Schedulers.boundedElastic());
+                inboundQueue.add(CLOSE);
+            });
         }
 
         @Override
@@ -222,6 +235,7 @@ public class InMemoryTransport
         private final BlockingQueue<McpSchema.JSONRPCMessage> inboundQueue;
         private final BlockingQueue<McpSchema.JSONRPCMessage> outboundQueue;
         private final ILog logger;
+        private final Executor readerThread;
         private McpServerSession session;
         private final AtomicBoolean isClosing = new AtomicBoolean(false);
 
@@ -229,19 +243,19 @@ public class InMemoryTransport
                 McpJsonMapper jsonMapper,
                 BlockingQueue<McpSchema.JSONRPCMessage> inboundQueue,
                 BlockingQueue<McpSchema.JSONRPCMessage> outboundQueue,
-                Sinks.Many<String> errorSink,
-                ILog logger) {
+                ILog logger,
+                Executor readerThread) {
             
             Assert.notNull(jsonMapper, "JsonMapper cannot be null");
             Assert.notNull(inboundQueue, "Inbound queue cannot be null");
             Assert.notNull(outboundQueue, "Outbound queue cannot be null");
-            Assert.notNull(errorSink, "Error sink cannot be null");
             Assert.notNull(logger, "Logger sink cannot be null");
             
             this.jsonMapper = jsonMapper;
             this.inboundQueue = inboundQueue;
             this.outboundQueue = outboundQueue;
             this.logger = logger;
+            this.readerThread = readerThread;
         }
 
         /**
@@ -258,7 +272,7 @@ public class InMemoryTransport
         @Override
         public void setSessionFactory(McpServerSession.Factory sessionFactory) {
             // Create a single session for the in-memory connection
-            var transport = new InMemorySessionTransport(logger);
+            var transport = new InMemorySessionTransport();
             this.session = sessionFactory.create(transport);
             transport.initProcessing();
         }
@@ -283,25 +297,17 @@ public class InMemoryTransport
          * Implementation of McpServerTransport for the in-memory session.
          */
         private class InMemorySessionTransport implements McpServerTransport {
-            private final Sinks.Many<McpSchema.JSONRPCMessage> inboundSink;
-            private final Sinks.Many<McpSchema.JSONRPCMessage> outboundSink;
-            private final AtomicBoolean isStarted = new AtomicBoolean(false);
-            private final ILog logger;
-
-            public InMemorySessionTransport(ILog logger) {
-                this.logger = logger;
-                this.inboundSink = Sinks.many().unicast().onBackpressureBuffer();
-                this.outboundSink = Sinks.many().unicast().onBackpressureBuffer();
-            }
+            private final Sinks.Many<McpSchema.JSONRPCMessage> inboundSink = Sinks.many().unicast().onBackpressureBuffer();
 
             @Override
             public Mono<Void> sendMessage(McpSchema.JSONRPCMessage message) {
-                return Mono.defer(() -> {
-                    if (outboundSink.tryEmitNext(message).isSuccess()) {
-                        return Mono.empty();
-                    } else {
-                        return Mono.error(new RuntimeException("Failed to enqueue message"));
+                return Mono.fromRunnable(() -> {
+                    if (isClosing.get()) {
+                        throw new IllegalStateException("The in-memory MCP server is closed");
                     }
+                    // Straight into the queue: tools running at the same time answer from
+                    // different threads, and a sink refuses what is emitted concurrently.
+                    outboundQueue.add(message);
                 });
             }
 
@@ -312,21 +318,19 @@ public class InMemoryTransport
 
             @Override
             public Mono<Void> closeGracefully() {
-                return Mono.fromRunnable(() -> {
-                    isClosing.set(true);
-                    inboundSink.tryEmitComplete();
-                });
+                return Mono.fromRunnable(this::close);
             }
 
             @Override
             public void close() {
-                isClosing.set(true);
+                if (isClosing.compareAndSet(false, true)) {
+                    inboundQueue.add(CLOSE);
+                }
             }
 
             private void initProcessing() {
                 handleIncomingMessages();
-                startInboundProcessing();
-                startOutboundProcessing();
+                readerThread.execute(this::readMessages);
             }
 
             private void handleIncomingMessages() {
@@ -336,60 +340,25 @@ public class InMemoryTransport
                             logger.error("Error handling MCP message: " + e.getMessage(), e);
                             return Mono.empty();
                         }))
-                    .doOnTerminate(() -> {
-                        this.outboundSink.tryEmitComplete();
-                    })
                     .subscribe();
             }
 
-            private void startInboundProcessing() {
-                if (isStarted.compareAndSet(false, true)) {
-                    Schedulers.boundedElastic().schedule(() -> {
-                        try {
-                            while (!isClosing.get()) {
-                                McpSchema.JSONRPCMessage message = inboundQueue.take();
-                                if (!this.inboundSink.tryEmitNext(message).isSuccess()) {
-                                    break;
-                                }
-                            }
-                        } catch (InterruptedException e) {
-                            Thread.currentThread().interrupt();
-                        } finally {
-                            isClosing.set(true);
-                            if (session != null) {
-                                session.close();
-                            }
-                            inboundSink.tryEmitComplete();
+            private void readMessages() {
+                try {
+                    McpSchema.JSONRPCMessage message;
+                    while ((message = inboundQueue.take()) != CLOSE && !isClosing.get()) {
+                        if (!this.inboundSink.tryEmitNext(message).isSuccess()) {
+                            logger.error("Failed to emit inbound message: " + message);
+                            break;
                         }
-                    });
+                    }
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                } finally {
+                    isClosing.set(true);
+                    inboundSink.tryEmitComplete();
+                    session.close();
                 }
-            }
-
-            private void startOutboundProcessing() {
-                outboundSink.asFlux()
-                    .publishOn(Schedulers.boundedElastic())
-                    .handle((message, sink) -> {
-                        if (message != null && !isClosing.get()) {
-                            try {
-                                outboundQueue.put(message);
-                                sink.next(message);
-                            } catch (InterruptedException e) {
-                                if (!isClosing.get()) {
-                                    sink.error(new RuntimeException(e));
-                                }
-                                Thread.currentThread().interrupt();
-                            }
-                        } else if (isClosing.get()) {
-                            sink.complete();
-                        }
-                    })
-                    .doOnComplete(() -> isClosing.set(true))
-                    .doOnError(e -> {
-                        if (!isClosing.get()) {
-                            isClosing.set(true);
-                        }
-                    })
-                    .subscribe();
             }
         }
     }

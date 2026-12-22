@@ -8,7 +8,6 @@ import com.github.gradusnikov.eclipse.assistai.chat.ChatPlugin;
 import com.github.gradusnikov.eclipse.assistai.mcp.ToolResponseFormat;
 import com.github.gradusnikov.eclipse.assistai.models.ModelApiDescriptor;
 import com.github.gradusnikov.eclipse.assistai.models.ModelApiDescriptorRepository;
-import com.github.gradusnikov.eclipse.assistai.preferences.mcp.McpPreferenceConstants;
 import com.github.gradusnikov.eclipse.assistai.prompt.PromptLoader;
 import com.github.gradusnikov.eclipse.assistai.prompt.Prompts;
 
@@ -57,25 +56,5 @@ public class PreferenceInitializer extends AbstractPreferenceInitializer
         {
             store.setDefault( prompt.preferenceName(), promptLoader.getDefaultPrompt( prompt.getFileName() ) );
         }
-
-        ModelApiDescriptor chatModel = modelApiDescriptorRepository.getChatModelInUse();
-        takeOverResponseFormat( store, chatModel == null ? ToolResponseFormat.PLAIN : chatModel.toolResponseFormat() );
-    }
-
-    /**
-     * Gives the HTTP servers the response format of the chat model, once.
-     * <p>
-     * The chat model used to decide the format for external agents as well. The servers have
-     * a setting of their own now, and it starts with what the user had, so that an update
-     * does not change what their agents receive.
-     */
-    static void takeOverResponseFormat( IPreferenceStore store, ToolResponseFormat chatModelFormat )
-    {
-        if ( store.getBoolean( McpPreferenceConstants.ASSISTAI_MCP_RESPONSE_FORMAT_INITIALIZED ) )
-        {
-            return;
-        }
-        store.setValue( McpPreferenceConstants.ASSISTAI_MCP_RESPONSE_FORMAT, chatModelFormat.name() );
-        store.setValue( McpPreferenceConstants.ASSISTAI_MCP_RESPONSE_FORMAT_INITIALIZED, true );
     }
 }

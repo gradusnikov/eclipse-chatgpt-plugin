@@ -20,16 +20,15 @@ import org.junit.jupiter.api.Timeout;
 import com.github.gradusnikov.eclipse.assistai.chat.mcp.InMemoryTransport;
 import com.github.gradusnikov.eclipse.assistai.mcp.McpServerFactory;
 import com.github.gradusnikov.eclipse.assistai.mcp.ToolResponseFormat;
-import com.github.gradusnikov.eclipse.assistai.mcp.elicitation.ConfirmTestTools;
 import com.github.gradusnikov.eclipse.assistai.mcp.elicitation.ConfirmationGate;
 import com.github.gradusnikov.eclipse.assistai.mcp.elicitation.ConfirmationPolicy;
 import com.github.gradusnikov.eclipse.assistai.mcp.elicitation.DialogElicitationHandler;
 import com.github.gradusnikov.eclipse.assistai.mcp.elicitation.UserPrompter.Decision;
 import com.github.gradusnikov.eclipse.assistai.mcp.operations.OperationRegistry;
+import com.github.gradusnikov.eclipse.assistai.testsupport.ConfirmTestTools;
 
 import io.modelcontextprotocol.client.McpClient;
 import io.modelcontextprotocol.client.McpSyncClient;
-import io.modelcontextprotocol.json.schema.jackson2.JacksonJsonSchemaValidatorSupplier;
 import io.modelcontextprotocol.server.McpSyncServer;
 import io.modelcontextprotocol.spec.McpSchema;
 import io.modelcontextprotocol.spec.McpServerTransportProvider;
@@ -63,7 +62,7 @@ public class InMemoryPendingRequestsPDETest
                 .capabilities( McpSchema.ClientCapabilities.builder().elicitation( true, false ).build() )
                 .elicitation( handler )
                 .requestTimeout( Duration.ofSeconds( 30 ) )
-                .jsonSchemaValidator( new JacksonJsonSchemaValidatorSupplier().get() )
+                .jsonSchemaValidator( McpServerFactory.createStrictJsonSchemaValidator() )
                 .build();
         client.initialize();
         return new Pair( client, server, transports.getServerTransport() );

@@ -136,18 +136,15 @@ public class ExecuteFunctionCallJob extends Job
         // Create tool request
         CallToolRequest request = CallToolRequest.builder( toolName ).arguments( functionCall.arguments() ).build();
 
-        // Find and execute the tool
-        var clientOpt = mcpClientRetistry.findClient( clientName );
-
-        if ( clientOpt.isEmpty() )
-        {
-            return Status.error( "Tool not found: " + clientName + ":" + toolName );
-        }
-
         try
         {
-            CallToolResult result = clientOpt.get().callTool( request );
-            return handleFunctionResult( result );
+            // Find and execute the tool
+            Optional<CallToolResult> result = mcpClientRetistry.callTool( clientName, request );
+            if ( result.isEmpty() )
+            {
+                return Status.error( "Tool not found: " + clientName + ":" + toolName );
+            }
+            return handleFunctionResult( result.get() );
         }
         catch ( Exception e )
         {

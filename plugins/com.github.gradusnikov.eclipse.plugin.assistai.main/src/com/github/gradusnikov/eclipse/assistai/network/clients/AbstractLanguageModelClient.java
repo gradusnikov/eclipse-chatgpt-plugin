@@ -67,11 +67,10 @@ public abstract class AbstractLanguageModelClient implements LanguageModelClient
     public Map<String, Tool> listAvailableTools()
     {
         Map<String, Tool> result = new LinkedHashMap<>();
-        for (var client : mcpClientRegistry.listEnabledClients().entrySet())
+        for (var client : mcpClientRegistry.listTools().entrySet())
         {
             var clientName = client.getKey();
-            var tools  = client.getValue().listTools().tools();
-            for ( var tool : tools )
+            for ( var tool : client.getValue() )
             {
                 // tool name
                 var toolName = toToolName( clientName, tool );
