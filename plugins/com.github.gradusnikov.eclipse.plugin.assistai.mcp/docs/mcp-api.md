@@ -701,23 +701,25 @@ Lists the remotes configured for the repository, each with its name - what gitFe
 
 ### `gitRemove`
 
-Removes files from the index only ('git rm --cached <file>'), so Git stops tracking them while the files stay on disk as untracked. The working tree is never touched; to delete a file use the file tools and gitAdd the deletion. Paths are relative to the Eclipse project and may be comma-separated; '.' covers every tracked file under the project. Reports the index entries that were dropped, each naming its Eclipse projectName, project-relative filePath and repoPath; changeType is DELETED for a file HEAD contains - the removal is now staged - and otherwise what the dropped entry had been staged as. A pattern matching no index entry is totalFiles=0.
+Removes files from the index only ('git rm --cached <file>'), so Git stops tracking them while the files stay on disk as untracked. The working tree is never touched; to delete a file use the file tools and gitAdd the deletion. Paths are relative to the Eclipse project and may be comma-separated; '.' covers every tracked file under the project. With repoRelative='true' the entries are relative to the repository root instead, and '.' removes every tracked file in the repository, so repository-root files outside every Eclipse project can be removed too; absolute paths and '..' are rejected either way. Reports the index entries that were dropped, each naming its Eclipse projectName, project-relative filePath and repoPath; a file outside every mapped project has projectName=null and filePath=null. changeType is DELETED for a file HEAD contains - the removal is now staged - and otherwise what the dropped entry had been staged as. A pattern matching no index entry is totalFiles=0.
 
 | Parameter | Type | | Description |
 |---|---|---|---|
 | `projectName` | string | \* | The Eclipse project name |
-| `filePattern` | string | \* | Comma-separated files or folders relative to the Eclipse project, or '.' for the whole project |
+| `filePattern` | string | \* | Comma-separated files or folders relative to the Eclipse project, or '.' for the whole project; with repoRelative='true' they are relative to the repository root instead, and '.' covers the whole repository |
+| `repoRelative` | boolean |  | If true, filePattern entries are relative to the repository root instead of the named project. Default: false |
 
 **Returns** [`GitStageResponse`](#gitstageresponse)
 
 ### `gitReset`
 
-Unstages files from the index (equivalent to 'git reset HEAD <file>'). Does not modify the working tree. Paths are relative to the Eclipse project and may be comma-separated; '.' unstages everything under the project. Reports the index entries that actually left the staged set, each naming its Eclipse projectName and project-relative filePath plus the repository-relative repoPath, with changeType being what the file had been staged as. A pattern matching nothing is totalFiles=0. To move the branch itself - undo a commit, discard everything - use gitResetToRevision.
+Unstages files from the index (equivalent to 'git reset HEAD <file>'). Does not modify the working tree. Paths are relative to the Eclipse project and may be comma-separated; '.' unstages everything under the project. With repoRelative='true' the entries are relative to the repository root instead, and '.' unstages the whole repository, so repository-root files outside every Eclipse project can be unstaged too; absolute paths and '..' are rejected either way. Reports the index entries that actually left the staged set, each naming its Eclipse projectName and project-relative filePath plus the repository-relative repoPath, with changeType being what the file had been staged as; a file outside every mapped project has projectName=null and filePath=null. A pattern matching nothing is totalFiles=0. To move the branch itself - undo a commit, discard everything - use gitResetToRevision.
 
 | Parameter | Type | | Description |
 |---|---|---|---|
 | `projectName` | string | \* | The Eclipse project name |
-| `filePattern` | string | \* | Comma-separated files or folders relative to the Eclipse project, or '.' for the whole project |
+| `filePattern` | string | \* | Comma-separated files or folders relative to the Eclipse project, or '.' for the whole project; with repoRelative='true' they are relative to the repository root instead, and '.' unstages the whole repository |
+| `repoRelative` | boolean |  | If true, filePattern entries are relative to the repository root instead of the named project. Default: false |
 
 **Returns** [`GitStageResponse`](#gitstageresponse)
 

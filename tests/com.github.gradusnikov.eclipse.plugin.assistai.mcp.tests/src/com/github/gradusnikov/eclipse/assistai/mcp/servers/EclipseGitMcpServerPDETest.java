@@ -13,9 +13,9 @@ import com.github.gradusnikov.eclipse.assistai.mcp.annotations.Tool;
 import com.github.gradusnikov.eclipse.assistai.mcp.annotations.ToolParam;
 
 /**
- * The gitAdd tool's declared shape.
+ * The declared shape of the gitAdd, gitReset and gitRemove tools.
  * <p>
- * {@code repoRelative} lets a caller stage repository-root paths outside every Eclipse
+ * {@code repoRelative} lets a caller reach repository-root paths outside every Eclipse
  * project, so its name, type, optionality and position after {@code filePattern} are
  * part of the contract clients read from {@code tools/list}.
  */
@@ -24,18 +24,35 @@ public class EclipseGitMcpServerPDETest
     @Test
     public void gitAddDeclaresRepoRelativeAsAnOptionalBooleanAfterFilePattern() throws Exception
     {
-        Method gitAdd = null;
+        assertRepoRelativeFollowsFilePattern( "gitAdd" );
+    }
+
+    @Test
+    public void gitResetDeclaresRepoRelativeAsAnOptionalBooleanAfterFilePattern() throws Exception
+    {
+        assertRepoRelativeFollowsFilePattern( "gitReset" );
+    }
+
+    @Test
+    public void gitRemoveDeclaresRepoRelativeAsAnOptionalBooleanAfterFilePattern() throws Exception
+    {
+        assertRepoRelativeFollowsFilePattern( "gitRemove" );
+    }
+
+    private static void assertRepoRelativeFollowsFilePattern( String toolName ) throws Exception
+    {
+        Method toolMethod = null;
         for ( Method method : EclipseGitMcpServer.class.getDeclaredMethods() )
         {
             Tool tool = method.getAnnotation( Tool.class );
-            if ( tool != null && "gitAdd".equals( tool.name() ) )
+            if ( tool != null && toolName.equals( tool.name() ) )
             {
-                gitAdd = method;
+                toolMethod = method;
             }
         }
-        assertNotNull( gitAdd );
+        assertNotNull( toolMethod );
 
-        Parameter[] parameters = gitAdd.getParameters();
+        Parameter[] parameters = toolMethod.getParameters();
         assertEquals( 3, parameters.length );
         assertEquals( "projectName", parameters[0].getAnnotation( ToolParam.class ).name() );
         assertEquals( "filePattern", parameters[1].getAnnotation( ToolParam.class ).name() );

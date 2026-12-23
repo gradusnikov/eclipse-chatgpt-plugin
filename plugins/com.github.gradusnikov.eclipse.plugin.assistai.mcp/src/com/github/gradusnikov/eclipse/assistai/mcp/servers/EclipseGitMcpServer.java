@@ -153,29 +153,37 @@ public class EclipseGitMcpServer
 
     @Tool(name = "gitReset", description = "Unstages files from the index (equivalent to 'git reset HEAD <file>'). Does not modify the working tree. "
             + "Paths are relative to the Eclipse project and may be comma-separated; '.' unstages everything under the project. "
+            + "With repoRelative='true' the entries are relative to the repository root instead, and '.' unstages the whole repository, "
+            + "so repository-root files outside every Eclipse project can be unstaged too; absolute paths and '..' are rejected either way. "
             + "Reports the index entries that actually left the staged set, each naming its Eclipse projectName and project-relative filePath "
-            + "plus the repository-relative repoPath, with changeType being what the file had been staged as. A pattern matching nothing "
-            + "is totalFiles=0. To move the branch itself - undo a commit, discard everything - use gitResetToRevision.", type = "object",
+            + "plus the repository-relative repoPath, with changeType being what the file had been staged as; a file outside every mapped "
+            + "project has projectName=null and filePath=null. A pattern matching nothing is totalFiles=0. To move the branch itself - undo a "
+            + "commit, discard everything - use gitResetToRevision.", type = "object",
             outputType = GitStageResponse.class)
     public GitStageResponse gitReset(
             @ToolParam(name = "projectName", description = "The Eclipse project name", required = true) String projectName,
-            @ToolParam(name = "filePattern", description = "Comma-separated files or folders relative to the Eclipse project, or '.' for the whole project", required = true) String filePattern)
+            @ToolParam(name = "filePattern", description = "Comma-separated files or folders relative to the Eclipse project, or '.' for the whole project; with repoRelative='true' they are relative to the repository root instead, and '.' unstages the whole repository", required = true) String filePattern,
+            @ToolParam(name = "repoRelative", type = "boolean", description = "If true, filePattern entries are relative to the repository root instead of the named project. Default: false", required = false) String repoRelative)
     {
-        return gitService.resetFiles(projectName, filePattern);
+        return gitService.resetFiles(projectName, filePattern, flag(repoRelative));
     }
 
     @Tool(name = "gitRemove", description = "Removes files from the index only ('git rm --cached <file>'), so Git stops tracking them "
             + "while the files stay on disk as untracked. The working tree is never touched; to delete a file use the file tools and "
             + "gitAdd the deletion. Paths are relative to the Eclipse project and may be comma-separated; '.' covers every tracked file "
-            + "under the project. Reports the index entries that were dropped, each naming its Eclipse projectName, project-relative "
-            + "filePath and repoPath; changeType is DELETED for a file HEAD contains - the removal is now staged - and otherwise what "
-            + "the dropped entry had been staged as. A pattern matching no index entry is totalFiles=0.", type = "object",
+            + "under the project. With repoRelative='true' the entries are relative to the repository root instead, and '.' removes every "
+            + "tracked file in the repository, so repository-root files outside every Eclipse project can be removed too; absolute paths "
+            + "and '..' are rejected either way. Reports the index entries that were dropped, each naming its Eclipse projectName, "
+            + "project-relative filePath and repoPath; a file outside every mapped project has projectName=null and filePath=null. "
+            + "changeType is DELETED for a file HEAD contains - the removal is now staged - and otherwise what the dropped entry had been "
+            + "staged as. A pattern matching no index entry is totalFiles=0.", type = "object",
             outputType = GitStageResponse.class)
     public GitStageResponse gitRemove(
             @ToolParam(name = "projectName", description = "The Eclipse project name", required = true) String projectName,
-            @ToolParam(name = "filePattern", description = "Comma-separated files or folders relative to the Eclipse project, or '.' for the whole project", required = true) String filePattern)
+            @ToolParam(name = "filePattern", description = "Comma-separated files or folders relative to the Eclipse project, or '.' for the whole project; with repoRelative='true' they are relative to the repository root instead, and '.' covers the whole repository", required = true) String filePattern,
+            @ToolParam(name = "repoRelative", type = "boolean", description = "If true, filePattern entries are relative to the repository root instead of the named project. Default: false", required = false) String repoRelative)
     {
-        return gitService.removeFromIndex(projectName, filePattern);
+        return gitService.removeFromIndex(projectName, filePattern, flag(repoRelative));
     }
 
     @Tool(name = "gitStagePatch", description = "Stages specific changes from a unified diff patch into the index without modifying the working tree. "

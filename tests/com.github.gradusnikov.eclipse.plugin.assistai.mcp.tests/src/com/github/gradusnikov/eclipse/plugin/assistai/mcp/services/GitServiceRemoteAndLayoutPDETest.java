@@ -2,6 +2,7 @@ package com.github.gradusnikov.eclipse.plugin.assistai.mcp.services;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -51,6 +52,7 @@ import com.github.gradusnikov.eclipse.assistai.mcp.results.GitStageResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.GitStatusResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.GitStatusResponse.ChangeType;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.GitStatusResponse.GitFileChange;
+import com.github.gradusnikov.eclipse.assistai.mcp.servers.EclipseGitMcpServer;
 import com.github.gradusnikov.eclipse.assistai.mcp.services.EditorService;
 import com.github.gradusnikov.eclipse.assistai.mcp.services.GitService;
 import com.github.gradusnikov.eclipse.assistai.tools.UISynchronizeCallable;
@@ -75,6 +77,7 @@ public class GitServiceRemoteAndLayoutPDETest
     private IProject project;
     private Git git;
     private GitService service;
+    private EclipseGitMcpServer server;
 
     @BeforeEach
     public void beforeEach() throws Exception
@@ -153,6 +156,8 @@ public class GitServiceRemoteAndLayoutPDETest
         context.set( UISynchronizeCallable.class, ContextInjectionFactory.make( UISynchronizeCallable.class, context ) );
         context.set( EditorService.class, ContextInjectionFactory.make( EditorService.class, context ) );
         service = ContextInjectionFactory.make( GitService.class, context );
+        context.set( GitService.class, service );
+        server = ContextInjectionFactory.make( EclipseGitMcpServer.class, context );
     }
 
     @AfterEach
@@ -366,6 +371,168 @@ public class GitServiceRemoteAndLayoutPDETest
         assertTrue( service.getStatus( NESTED ).untracked().stream()
                 .anyMatch( change -> "outside.txt".equals( change.repoPath() ) ),
                 "a file outside the project is left alone" );
+    }
+
+    @Test
+    public void repoRelativeResetUnstagesARepositoryRootFile() throws Exception
+    {
+        writeRepo( "docs/root.md", "# Root docs\n" );
+        project.refreshLocal( IResource.DEPTH_INFINITE, monitor );
+        service.addFiles( NESTED, "docs/root.md", true );
+
+        GitStageResponse defaultReset = service.resetFiles( NESTED, "docs/root.md" );
+        assertEquals( 0, defaultReset.totalFiles(), defaultReset.summaryText() );
+        GitStageResponse explicitFalse = service.resetFiles( NESTED, "docs/root.md", false );
+        assertEquals( 0, explicitFalse.totalFiles(), explicitFalse.summaryText() );
+        assertTrue( service.getStatus( NESTED ).staged().stream()
+                .anyMatch( change -> "docs/root.md".equals( change.repoPath() ) ),
+                "the project-relative reset cannot reach the repository-root file" );
+
+        GitStageResponse reset = service.resetFiles( NESTED, "docs/root.md", true );
+
+        assertEquals( 1, reset.totalFiles(), reset.summaryText() );
+        GitFileChange change = reset.files().get( 0 );
+        assertNull( change.projectName() );
+        assertNull( change.filePath() );
+        assertEquals( "docs/root.md", change.repoPath() );
+        assertEquals( ChangeType.ADDED, change.changeType() );
+        assertTrue( service.getStatus( NESTED ).staged().isEmpty() );
+    }
+
+    @Test
+    public void repoRelativeResetDotCoversTheWholeRepository() throws Exception
+    {
+        writeRepo( "docs/root.md", "# Root docs\n" );
+        writeRepo( "plugins/nested/inside.txt", "inside\n" );
+        project.refreshLocal( IResource.DEPTH_INFINITE, monitor );
+        service.addFiles( NESTED, ".", true );
+
+        GitStageResponse reset = service.resetFiles( NESTED, ".", true );
+
+        assertEquals( 2, reset.totalFiles(), reset.summaryText() );
+        assertTrue( reset.files().stream().anyMatch( change -> "docs/root.md".equals( change.repoPath() )
+                && change.projectName() == null && change.filePath() == null
+                && change.changeType() == ChangeType.ADDED ),
+                "the repository-root file is unstaged: " + reset.files() );
+        assertTrue( reset.files().stream().anyMatch( change -> "plugins/nested/inside.txt".equals( change.repoPath() )
+                && NESTED.equals( change.projectName() ) && "inside.txt".equals( change.filePath() )
+                && change.changeType() == ChangeType.ADDED ),
+                "the project file is still resolved to the project: " + reset.files() );
+        assertTrue( service.getStatus( NESTED ).staged().isEmpty() );
+    }
+
+    @Test
+    public void repoRelativeRemoveDropsATrackedRootFileFromTheIndexAndKeepsItOnDisk() throws Exception
+    {
+        GitStageResponse projectOnly = service.removeFromIndex( NESTED, "." );
+        assertTrue( projectOnly.files().stream().noneMatch( change -> "README.md".equals( change.repoPath() ) ),
+                "'.' without repoRelative covers the project, not the repository root: " + projectOnly.files() );
+        assertNotNull( git.getRepository().readDirCache().getEntry( "README.md" ) );
+
+        GitStageResponse defaultRemove = service.removeFromIndex( NESTED, "README.md" );
+        assertEquals( 0, defaultRemove.totalFiles(), defaultRemove.summaryText() );
+        GitStageResponse explicitFalse = service.removeFromIndex( NESTED, "README.md", false );
+        assertEquals( 0, explicitFalse.totalFiles(), explicitFalse.summaryText() );
+
+        GitStageResponse removed = service.removeFromIndex( NESTED, "README.md", true );
+
+        assertEquals( 1, removed.totalFiles(), removed.summaryText() );
+        GitFileChange change = removed.files().get( 0 );
+        assertNull( change.projectName() );
+        assertNull( change.filePath() );
+        assertEquals( "README.md", change.repoPath() );
+        assertEquals( ChangeType.DELETED, change.changeType() );
+        File readme = new File( repoDir, "README.md" );
+        assertTrue( readme.isFile(), "an index-only remove must leave the working tree alone" );
+        assertEquals( "# Repository root\n", Files.readString( readme.toPath(), StandardCharsets.UTF_8 ) );
+        assertNull( git.getRepository().readDirCache().getEntry( "README.md" ) );
+        GitStatusResponse status = service.getStatus( NESTED );
+        assertTrue( status.staged().stream().anyMatch( f -> "README.md".equals( f.repoPath() )
+                && f.projectName() == null && f.filePath() == null
+                && f.changeType() == ChangeType.DELETED ),
+                "the removal should be staged: " + status.staged() );
+    }
+
+    @Test
+    public void repoRelativeRemoveDotCoversTheWholeRepository() throws Exception
+    {
+        int tracked = git.getRepository().readDirCache().getEntryCount();
+
+        GitStageResponse removed = service.removeFromIndex( NESTED, ".", true );
+
+        assertEquals( tracked, removed.totalFiles(), removed.summaryText() );
+        assertTrue( removed.files().stream().anyMatch( change -> "README.md".equals( change.repoPath() )
+                && change.projectName() == null && change.filePath() == null
+                && change.changeType() == ChangeType.DELETED ),
+                "the repository-root file is removed from the index: " + removed.files() );
+        assertTrue( removed.files().stream().anyMatch( change -> "plugins/nested/src/Nested.java".equals( change.repoPath() )
+                && NESTED.equals( change.projectName() ) && "src/Nested.java".equals( change.filePath() )
+                && change.changeType() == ChangeType.DELETED ),
+                "the project file is still resolved to the project: " + removed.files() );
+        assertTrue( new File( repoDir, "README.md" ).isFile(), "the working tree is left alone" );
+        assertTrue( new File( nestedDir, "src/Nested.java" ).isFile(), "the working tree is left alone" );
+    }
+
+    @Test
+    public void repoRelativeResetAndRemoveStillRejectAbsoluteAndParentPaths()
+    {
+        String absolutePath = new File( "outside.txt" ).getAbsolutePath();
+        IllegalArgumentException resetAbsolute = assertThrows( IllegalArgumentException.class,
+                () -> service.resetFiles( NESTED, absolutePath, true ) );
+        assertEquals( "Path must be relative to the Eclipse project: " + absolutePath, resetAbsolute.getMessage() );
+        assertThrows( IllegalArgumentException.class, () -> service.resetFiles( NESTED, "../outside.txt", true ) );
+        assertThrows( IllegalArgumentException.class, () -> service.resetFiles( NESTED, "..", true ) );
+
+        IllegalArgumentException removeAbsolute = assertThrows( IllegalArgumentException.class,
+                () -> service.removeFromIndex( NESTED, absolutePath, true ) );
+        assertEquals( "Path must be relative to the Eclipse project: " + absolutePath, removeAbsolute.getMessage() );
+        assertThrows( IllegalArgumentException.class, () -> service.removeFromIndex( NESTED, "../outside.txt", true ) );
+        assertThrows( IllegalArgumentException.class, () -> service.removeFromIndex( NESTED, "..", true ) );
+    }
+
+    // ---- tool-level repoRelative forwarding --------------------------------
+
+    @Test
+    public void theGitResetToolCannotReachARepositoryRootFileWithoutRepoRelative() throws Exception
+    {
+        writeRepo( "docs/root.md", "# Root docs\n" );
+        project.refreshLocal( IResource.DEPTH_INFINITE, monitor );
+        service.addFiles( NESTED, "docs/root.md", true );
+
+        GitStageResponse defaultReset = server.gitReset( NESTED, "docs/root.md", null );
+        assertEquals( 0, defaultReset.totalFiles(), defaultReset.summaryText() );
+        assertNotNull( git.getRepository().readDirCache().getEntry( "docs/root.md" ),
+            "omitting repoRelative must leave the repository-root file staged" );
+
+        GitStageResponse reset = server.gitReset( NESTED, "docs/root.md", "true" );
+
+        assertEquals( 1, reset.totalFiles(), reset.summaryText() );
+        GitFileChange change = reset.files().get( 0 );
+        assertNull( change.projectName() );
+        assertNull( change.filePath() );
+        assertEquals( "docs/root.md", change.repoPath() );
+        assertEquals( ChangeType.ADDED, change.changeType() );
+        assertNull( git.getRepository().readDirCache().getEntry( "docs/root.md" ) );
+    }
+
+    @Test
+    public void theGitRemoveToolCannotReachATrackedRepositoryRootFileWithoutRepoRelative() throws Exception
+    {
+        GitStageResponse defaultRemove = server.gitRemove( NESTED, "README.md", null );
+        assertEquals( 0, defaultRemove.totalFiles(), defaultRemove.summaryText() );
+        assertNotNull( git.getRepository().readDirCache().getEntry( "README.md" ),
+            "omitting repoRelative must leave the repository-root file tracked" );
+
+        GitStageResponse removed = server.gitRemove( NESTED, "README.md", "true" );
+
+        assertEquals( 1, removed.totalFiles(), removed.summaryText() );
+        GitFileChange change = removed.files().get( 0 );
+        assertNull( change.projectName() );
+        assertNull( change.filePath() );
+        assertEquals( "README.md", change.repoPath() );
+        assertEquals( ChangeType.DELETED, change.changeType() );
+        assertTrue( new File( repoDir, "README.md" ).isFile(), "an index-only remove must leave the working tree alone" );
+        assertNull( git.getRepository().readDirCache().getEntry( "README.md" ) );
     }
 
     // ---- remotes -----------------------------------------------------------
