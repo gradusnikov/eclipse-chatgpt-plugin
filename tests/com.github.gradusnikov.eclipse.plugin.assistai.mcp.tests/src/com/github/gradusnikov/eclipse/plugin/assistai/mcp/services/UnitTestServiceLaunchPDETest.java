@@ -9,6 +9,8 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 import org.eclipse.core.resources.IFile;
 import org.eclipse.core.resources.IFolder;
@@ -30,6 +32,10 @@ import org.eclipse.core.runtime.preferences.InstanceScope;
 import org.eclipse.debug.core.DebugPlugin;
 import org.eclipse.debug.core.ILaunch;
 import org.eclipse.debug.core.ILaunchConfiguration;
+import org.eclipse.debug.core.ILaunchConfigurationWorkingCopy;
+import org.eclipse.debug.core.ILaunchListener;
+import org.eclipse.debug.core.ILaunchManager;
+import org.eclipse.debug.core.model.IProcess;
 import org.eclipse.e4.core.contexts.ContextInjectionFactory;
 import org.eclipse.e4.core.contexts.EclipseContextFactory;
 import org.eclipse.e4.core.contexts.IEclipseContext;
@@ -38,6 +44,7 @@ import org.eclipse.jdt.core.IClasspathEntry;
 import org.eclipse.jdt.core.IJavaProject;
 import org.eclipse.jdt.core.IType;
 import org.eclipse.jdt.core.JavaCore;
+import org.eclipse.jdt.launching.IJavaLaunchConfigurationConstants;
 import org.eclipse.jdt.launching.JavaRuntime;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -207,6 +214,95 @@ public class UnitTestServiceLaunchPDETest
         assertEquals( 1, single.summary().total(), single.summaryText() );
         TestRunResponse whole = service.runClassTests( PROJECT, "sample.TwoTests", 120 );
         assertEquals( 2, whole.summary().total(), whole.summaryText() );
+    }
+
+    /**
+     * The arguments have to reach the test JVM, and only for that run: the configuration
+     * the service saves is reused by the next run of the same target, so arguments left in
+     * it would silently apply there too.
+     * <p>
+     * Asserted on the JVM's command line, which is there whether or not the launched JVM
+     * can report its results back in this harness.
+     */
+    @Test
+    public void vmArgsReachTheTestJvmForOneRunOnly() throws Exception
+    {
+        String with = commandLineOf( () -> service.runTestMethod( PROJECT, "sample.TwoTests", "first", 120, false,
+                null, null, "-Dassistai.extra=yes" ) );
+        assertTrue( with.contains( "-Dassistai.extra=yes" ), with );
+
+        ILaunchConfiguration saved = savedLaunchConfiguration( PROJECT + " - sample.TwoTests.first" );
+        assertNotNull( saved, "the service still saves its own launch configuration" );
+        assertEquals( "", saved.getAttribute( IJavaLaunchConfigurationConstants.ATTR_VM_ARGUMENTS, "" ),
+            "arguments given for one run must not be saved" );
+
+        String without = commandLineOf( () -> service.runTestMethod( PROJECT, "sample.TwoTests", "first", 120 ) );
+        assertFalse( without.contains( "assistai.extra" ), "the next run must not inherit them: " + without );
+    }
+
+    @Test
+    public void vmArgsAreAddedToTheNamedLaunchersOwnWhichStaysUnchanged() throws Exception
+    {
+        String launcher = "VmArgsLauncher";
+        ILaunchConfigurationWorkingCopy copy = DebugPlugin.getDefault().getLaunchManager()
+                .getLaunchConfigurationType( "org.eclipse.jdt.junit.launchconfig" ).newInstance( null, launcher );
+        copy.setAttribute( IJavaLaunchConfigurationConstants.ATTR_PROJECT_NAME, PROJECT );
+        copy.setAttribute( IJavaLaunchConfigurationConstants.ATTR_VM_ARGUMENTS, "-Dassistai.launcher=yes" );
+        ILaunchConfiguration base = copy.doSave();
+        try
+        {
+            var before = base.getAttributes();
+
+            String commandLine = commandLineOf( () -> service.runClassTests( PROJECT, "sample.TwoTests", 120, false,
+                    launcher, null, "-Dassistai.extra=yes" ) );
+
+            int own = commandLine.indexOf( "-Dassistai.launcher=yes" );
+            int extra = commandLine.indexOf( "-Dassistai.extra=yes" );
+            assertTrue( own >= 0 && extra > own, "the launcher's arguments first, then the added ones: " + commandLine );
+            assertEquals( before, savedLaunchConfiguration( launcher ).getAttributes(),
+                "the named launcher is a template and must not change" );
+        }
+        finally
+        {
+            base.delete();
+        }
+    }
+
+    /** Runs a launch and returns the command line of the JVM it started. */
+    private static String commandLineOf( Runnable run )
+    {
+        List<ILaunch> launches = new CopyOnWriteArrayList<>();
+        ILaunchListener listener = new ILaunchListener()
+        {
+            @Override
+            public void launchAdded( ILaunch launch )
+            {
+                launches.add( launch );
+            }
+
+            @Override
+            public void launchChanged( ILaunch launch )
+            {
+            }
+
+            @Override
+            public void launchRemoved( ILaunch launch )
+            {
+            }
+        };
+        ILaunchManager manager = DebugPlugin.getDefault().getLaunchManager();
+        manager.addLaunchListener( listener );
+        try
+        {
+            run.run();
+        }
+        finally
+        {
+            manager.removeLaunchListener( listener );
+        }
+        assertEquals( 1, launches.size(), "exactly one launch" );
+        assertEquals( 1, launches.get( 0 ).getProcesses().length, "the launch must have started a JVM" );
+        return launches.get( 0 ).getProcesses()[0].getAttribute( IProcess.ATTR_CMDLINE );
     }
 
     /**

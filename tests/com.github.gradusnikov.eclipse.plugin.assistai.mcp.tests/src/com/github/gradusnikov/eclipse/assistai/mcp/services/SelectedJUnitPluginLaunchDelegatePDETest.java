@@ -1,6 +1,7 @@
 package com.github.gradusnikov.eclipse.assistai.mcp.services;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -314,6 +315,33 @@ public class SelectedJUnitPluginLaunchDelegatePDETest
         try
         {
             assertTrue( PDEService.isSelectedLaunchType( saved ) );
+        }
+        finally
+        {
+            saved.delete();
+        }
+    }
+
+    /** Plug-in test launches add vmArgs the same way plain JUnit ones do, never to the saved launcher. */
+    @Test
+    public void testExtraVmArgs_areAddedToACopyOfTheNamedLauncher() throws Exception
+    {
+        ILaunchManager launchManager = DebugPlugin.getDefault().getLaunchManager();
+        ILaunchConfigurationWorkingCopy original = launchManager
+            .getLaunchConfigurationType( "org.eclipse.pde.ui.JunitLaunchConfig" ).newInstance( null, "VmArgsPdeLauncher" );
+        original.setAttribute( IJavaLaunchConfigurationConstants.ATTR_VM_ARGUMENTS, "-Xmx1g" );
+        ILaunchConfiguration saved = original.doSave();
+        try
+        {
+            ILaunchConfigurationWorkingCopy template =
+                PDEService.namedLauncherWorkingCopy( saved, null, saved.getName() );
+
+            assertEquals( "-Xmx1g -Dfoo=bar", UnitTestService.withExtraVmArgs( template, " -Dfoo=bar " )
+                .getAttribute( IJavaLaunchConfigurationConstants.ATTR_VM_ARGUMENTS, "" ) );
+            assertSame( template, UnitTestService.withExtraVmArgs( template, " " ) );
+            assertSame( template, UnitTestService.withExtraVmArgs( template, null ) );
+            assertEquals( "-Xmx1g", findByName( launchManager, "VmArgsPdeLauncher" )
+                .getAttribute( IJavaLaunchConfigurationConstants.ATTR_VM_ARGUMENTS, "" ) );
         }
         finally
         {

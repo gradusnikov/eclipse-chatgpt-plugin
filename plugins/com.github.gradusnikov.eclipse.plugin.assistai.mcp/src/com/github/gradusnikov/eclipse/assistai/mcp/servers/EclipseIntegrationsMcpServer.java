@@ -539,26 +539,30 @@ public class EclipseIntegrationsMcpServer
                             + "changed via the other arguments (running whatever the launcher is already scoped to), where the default is "
                             + "'fromLauncher'.",
                         required = false )
-            String junitVersion )
+            String junitVersion,
+            @ToolParam( name = "vmArgs",
+                        description = "Optional JVM arguments for this run (e.g. '-javaagent:/path/agent.jar -Dfoo=bar'). They are added after the VM arguments launcherName's configuration already has, and are never saved to any launch configuration",
+                        required = false )
+            String vmArgs )
     {
         boolean coverage = Optional.ofNullable( withCoverage ).map( Boolean::parseBoolean ).orElse( false );
         int timeoutSeconds = Optional.ofNullable( timeout ).map( Integer::parseInt ).orElse( 60 );
 
         if ( className != null && !className.isBlank() && methodName != null && !methodName.isBlank() )
         {
-            return unitTestService.runTestMethod( projectName, className, methodName, timeoutSeconds, coverage, launcherName, junitVersion );
+            return unitTestService.runTestMethod( projectName, className, methodName, timeoutSeconds, coverage, launcherName, junitVersion, vmArgs );
         }
         else if ( className != null && !className.isBlank() )
         {
-            return unitTestService.runClassTests( projectName, className, timeoutSeconds, coverage, launcherName, junitVersion );
+            return unitTestService.runClassTests( projectName, className, timeoutSeconds, coverage, launcherName, junitVersion, vmArgs );
         }
         else if ( packageName != null && !packageName.isBlank() )
         {
-            return unitTestService.runPackageTests( projectName, packageName, timeoutSeconds, coverage, launcherName, junitVersion );
+            return unitTestService.runPackageTests( projectName, packageName, timeoutSeconds, coverage, launcherName, junitVersion, vmArgs );
         }
         else
         {
-            return unitTestService.runAllTests( projectName, timeoutSeconds, coverage, launcherName, junitVersion );
+            return unitTestService.runAllTests( projectName, timeoutSeconds, coverage, launcherName, junitVersion, vmArgs );
         }
     }
 

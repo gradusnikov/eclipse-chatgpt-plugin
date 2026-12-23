@@ -224,6 +224,18 @@ public class UnitTestService {
      * @param junitVersion "auto", "fromLauncher", "3", "4", "5", or "6" - see {@link UnitTestService#resolveTestKind}
      */
     public TestRunResponse runAllTests(String projectName, Integer timeout, boolean withCoverage, String launcherName, String junitVersion) {
+        return runAllTests(projectName, timeout, withCoverage, launcherName, junitVersion, null);
+    }
+
+    /**
+     * Runs all tests in a project, optionally using a saved launch configuration as a base and/or
+     * an explicit JUnit engine version.
+     *
+     * @param launcherName optional saved launch config name to reuse (VM args, classpath, env vars, etc.)
+     * @param junitVersion "auto", "fromLauncher", "3", "4", "5", or "6" - see {@link UnitTestService#resolveTestKind}
+     * @param vmArgs extra JVM arguments for this run only, added after those the launch configuration has; may be null
+     */
+    public TestRunResponse runAllTests(String projectName, Integer timeout, boolean withCoverage, String launcherName, String junitVersion, String vmArgs) {
         Objects.requireNonNull(projectName, "Project name cannot be null");
         
         if (projectName.isEmpty()) {
@@ -235,7 +247,7 @@ public class UnitTestService {
 
         try {
             IJavaProject javaProject = getJavaProject( projectName );
-            return launchJUnitTests(javaProject, null, null, waitSeconds, null, withCoverage, launcherName, junitVersion);
+            return launchJUnitTests(javaProject, null, null, waitSeconds, null, withCoverage, launcherName, junitVersion, vmArgs);
         } catch (TestSetupException e) {
             return TestRunResponse.notStarted(projectName, List.of(), e.diagnostic(), elapsed(startMillis));
         } catch (CoreException e) {
@@ -278,6 +290,18 @@ public class UnitTestService {
      * @param junitVersion "auto", "fromLauncher", "3", "4", "5", or "6" - see {@link UnitTestService#resolveTestKind}
      */
     public TestRunResponse runPackageTests(String projectName, String packageName, Integer timeout, boolean withCoverage, String launcherName, String junitVersion) {
+        return runPackageTests(projectName, packageName, timeout, withCoverage, launcherName, junitVersion, null);
+    }
+
+    /**
+     * Runs tests in a package, optionally using a saved launch configuration as a base and/or an
+     * explicit JUnit engine version.
+     *
+     * @param launcherName optional saved launch config name to reuse
+     * @param junitVersion "auto", "fromLauncher", "3", "4", "5", or "6" - see {@link UnitTestService#resolveTestKind}
+     * @param vmArgs extra JVM arguments for this run only, added after those the launch configuration has; may be null
+     */
+    public TestRunResponse runPackageTests(String projectName, String packageName, Integer timeout, boolean withCoverage, String launcherName, String junitVersion, String vmArgs) {
         Objects.requireNonNull(projectName, "Project name cannot be null");
         Objects.requireNonNull(packageName, "Package name cannot be null");
         
@@ -301,7 +325,7 @@ public class UnitTestService {
                                 "Package '" + packageName + "' not found in project '" + projectName + "'."),
                         elapsed(startMillis));
             }
-            return launchJUnitTests(javaProject, pkg, null, waitSeconds, null, withCoverage, launcherName, junitVersion);
+            return launchJUnitTests(javaProject, pkg, null, waitSeconds, null, withCoverage, launcherName, junitVersion, vmArgs);
         } catch (TestSetupException e) {
             return TestRunResponse.notStarted(projectName, List.of(), e.diagnostic(), elapsed(startMillis));
         } catch (CoreException e) {
@@ -344,6 +368,18 @@ public class UnitTestService {
      * @param junitVersion "auto", "fromLauncher", "3", "4", "5", or "6" - see {@link UnitTestService#resolveTestKind}
      */
     public TestRunResponse runClassTests(String projectName, String className, Integer timeout, boolean withCoverage, String launcherName, String junitVersion) {
+        return runClassTests(projectName, className, timeout, withCoverage, launcherName, junitVersion, null);
+    }
+
+    /**
+     * Runs tests for a class, optionally using a saved launch configuration as a base and/or an
+     * explicit JUnit engine version.
+     *
+     * @param launcherName optional saved launch config name to reuse
+     * @param junitVersion "auto", "fromLauncher", "3", "4", "5", or "6" - see {@link UnitTestService#resolveTestKind}
+     * @param vmArgs extra JVM arguments for this run only, added after those the launch configuration has; may be null
+     */
+    public TestRunResponse runClassTests(String projectName, String className, Integer timeout, boolean withCoverage, String launcherName, String junitVersion, String vmArgs) {
         Objects.requireNonNull(projectName, "Project name cannot be null");
         Objects.requireNonNull(className, "Class name cannot be null");
         
@@ -367,7 +403,7 @@ public class UnitTestService {
                                 "Class '" + className + "' not found in project '" + projectName + "'."),
                         elapsed(startMillis));
             }
-            return launchJUnitTests(javaProject, null, type, waitSeconds, null, withCoverage, launcherName, junitVersion);
+            return launchJUnitTests(javaProject, null, type, waitSeconds, null, withCoverage, launcherName, junitVersion, vmArgs);
         } catch (TestSetupException e) {
             return TestRunResponse.notStarted(projectName, List.of(className), e.diagnostic(), elapsed(startMillis));
         } catch (CoreException e) {
@@ -411,6 +447,18 @@ public class UnitTestService {
      * @param junitVersion "auto", "fromLauncher", "3", "4", "5", or "6" - see {@link UnitTestService#resolveTestKind}
      */
     public TestRunResponse runTestMethod(String projectName, String className, String methodName, Integer timeout, boolean withCoverage, String launcherName, String junitVersion) {
+        return runTestMethod(projectName, className, methodName, timeout, withCoverage, launcherName, junitVersion, null);
+    }
+
+    /**
+     * Runs a specific test method, optionally using a saved launch configuration as a base and/or
+     * an explicit JUnit engine version.
+     *
+     * @param launcherName optional saved launch config name to reuse
+     * @param junitVersion "auto", "fromLauncher", "3", "4", "5", or "6" - see {@link UnitTestService#resolveTestKind}
+     * @param vmArgs extra JVM arguments for this run only, added after those the launch configuration has; may be null
+     */
+    public TestRunResponse runTestMethod(String projectName, String className, String methodName, Integer timeout, boolean withCoverage, String launcherName, String junitVersion, String vmArgs) {
         Objects.requireNonNull(projectName, "Project name cannot be null");
         Objects.requireNonNull(className, "Class name cannot be null");
         Objects.requireNonNull(methodName, "Method name cannot be null");
@@ -446,7 +494,7 @@ public class UnitTestService {
                                 "Method '" + methodName + "' not found in class '" + className + "'."),
                         elapsed(startMillis));
             }
-            return launchJUnitTests(javaProject, null, type, waitSeconds, methodName, withCoverage, launcherName, junitVersion);
+            return launchJUnitTests(javaProject, null, type, waitSeconds, methodName, withCoverage, launcherName, junitVersion, vmArgs);
         } catch (TestSetupException e) {
             return TestRunResponse.notStarted(projectName, List.of(className), e.diagnostic(), elapsed(startMillis));
         } catch (CoreException e) {
@@ -1107,6 +1155,29 @@ public class UnitTestService {
     }
 
     /**
+     * The configuration to launch when the caller gave JVM arguments of its own: an unsaved
+     * working copy with {@code vmArgs} added after the arguments the configuration already
+     * has, so that a later {@code -D} or {@code -Xmx} overrides an earlier one.
+     * <p>
+     * The arguments belong to one run. They are added to a copy, after the AssistAI-owned
+     * configuration was saved, because that configuration is reused by the next run of the
+     * same target, which would otherwise inherit them.
+     *
+     * @param configuration the saved configuration, or a throwaway working copy
+     * @param vmArgs the arguments to add; null or blank returns {@code configuration} as is
+     */
+    static ILaunchConfiguration withExtraVmArgs(ILaunchConfiguration configuration, String vmArgs) throws CoreException {
+        if (vmArgs == null || vmArgs.isBlank()) {
+            return configuration;
+        }
+        ILaunchConfigurationWorkingCopy copy = configuration.getWorkingCopy();
+        String existing = copy.getAttribute(IJavaLaunchConfigurationConstants.ATTR_VM_ARGUMENTS, "");
+        copy.setAttribute(IJavaLaunchConfigurationConstants.ATTR_VM_ARGUMENTS,
+                (existing + " " + vmArgs.strip()).strip());
+        return copy;
+    }
+
+    /**
      * Launches JUnit tests using Eclipse's JUnit infrastructure with optional method filtering and coverage.
      * <p>
      * The {@code timeout} argument no longer bounds this method: a long execution tool
@@ -1119,11 +1190,13 @@ public class UnitTestService {
      * onto the named configuration - the base is a template, not a target, so the same
      * launcher can be reused for a different class or method without mutating the user's
      * saved {@code .launch} file. {@code junitVersion} ("auto", "3", "4", "5", "6") always
-     * sets TEST_KIND, including when a launcher is used.
+     * sets TEST_KIND, including when a launcher is used. {@code vmArgs} are added for this
+     * launch only and are never saved, see {@link #withExtraVmArgs}.
      */
     private TestRunResponse launchJUnitTests(IJavaProject javaProject, IPackageFragment packageFragment,
                                     IType testClass, int timeout, String methodName,
-                                    boolean withCoverage, String launcherName, String junitVersion) {
+                                    boolean withCoverage, String launcherName, String junitVersion,
+                                    String vmArgs) {
         final CountDownLatch latch = new CountDownLatch(1);
         final TestRunResult[] testRunResults = new TestRunResult[1];
         final Optional<Operation> operation = OperationContext.current();
@@ -1274,7 +1347,8 @@ public class UnitTestService {
                 // Only the AssistAI-owned deterministic configuration is persisted. A named
                 // launcher is launched directly off its working copy so the user's saved
                 // configuration is left exactly as they set it up.
-                ILaunchConfiguration configuration = usingNamedLauncher ? workingCopy : workingCopy.doSave();
+                ILaunchConfiguration configuration = withExtraVmArgs(
+                        usingNamedLauncher ? workingCopy : workingCopy.doSave(), vmArgs);
                 
                 // Determine launch mode
                 boolean useCoverage = withCoverage && coverageService.isCoverageAvailable();
