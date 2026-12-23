@@ -1089,8 +1089,23 @@ public class GitService
      */
     public GitStageResponse resetFiles(String projectName, String filePattern)
     {
+        return resetFiles(projectName, filePattern, false);
+    }
+
+    /**
+     * Resets index entries to HEAD, optionally from repository-relative pathspecs, and
+     * reports what actually left the staged set.
+     * <p>
+     * With {@code repoRelative} true the entries are repository-relative, so files at the
+     * repository root outside every Eclipse project can be unstaged; {@code "."} then
+     * unstages the whole repository, because the empty pathspec means a mixed reset of the
+     * whole index. {@code projectName} still selects the repository. With false this is
+     * the project-relative behaviour of {@link #resetFiles(String, String)}.
+     */
+    public GitStageResponse resetFiles(String projectName, String filePattern, boolean repoRelative)
+    {
         Repository repository = getRepository(projectName);
-        List<String> pathspecs = resolvePathspecs(projectName, filePattern);
+        List<String> pathspecs = resolvePathspecs(projectName, filePattern, repoRelative);
         ReentrantLock lock = getRepositoryLock(repository);
         lock.lock();
 
@@ -1131,8 +1146,23 @@ public class GitService
      */
     public GitStageResponse removeFromIndex(String projectName, String filePattern)
     {
+        return removeFromIndex(projectName, filePattern, false);
+    }
+
+    /**
+     * Drops index entries while leaving the files on disk ('git rm --cached'), optionally
+     * from repository-relative pathspecs.
+     * <p>
+     * With {@code repoRelative} true the entries are repository-relative, so files at the
+     * repository root outside every Eclipse project can be removed too; {@code "."} then
+     * covers every tracked file in the repository, because the empty pathspec matches
+     * every index path. {@code projectName} still selects the repository. With false this
+     * is the project-relative behaviour of {@link #removeFromIndex(String, String)}.
+     */
+    public GitStageResponse removeFromIndex(String projectName, String filePattern, boolean repoRelative)
+    {
         Repository repository = getRepository(projectName);
-        List<String> pathspecs = resolvePathspecs(projectName, filePattern);
+        List<String> pathspecs = resolvePathspecs(projectName, filePattern, repoRelative);
         ReentrantLock lock = getRepositoryLock(repository);
         lock.lock();
 
