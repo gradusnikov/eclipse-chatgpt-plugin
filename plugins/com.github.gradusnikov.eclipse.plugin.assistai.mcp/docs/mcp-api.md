@@ -956,11 +956,12 @@ Finds methods of ONE class that have no references anywhere in the workspace and
 
 ### `findFiles`
 
-Finds workspace files matching the given glob patterns. Each file reports projectName and a project-relative filePath, which is what the reading and editing tools take.
+Finds workspace files matching the given glob patterns. Each file reports projectName and a project-relative filePath, which is what the reading and editing tools take. Pass projectNames to narrow the search to the named open projects; omit it or leave it blank to search every open project.
 
 | Parameter | Type | | Description |
 |---|---|---|---|
 | `fileNamePatterns` | string |  | Comma-separated glob patterns (e.g. "*.java, pom.xml"). If omitted, defaults to '*' |
+| `projectNames` | string |  | Optional comma-separated exact names of open projects to search (use listProjects to find them). If omitted or blank, all open projects are searched. |
 | `maxResults` | integer |  | Maximum number of results to return (default: 200) |
 
 **Returns** [`FileListResponse`](#filelistresponse)
@@ -1368,13 +1369,14 @@ Runs TestNG tests through TestNG for Eclipse and returns their results in the sh
 
 ### `searchAndReplace` *(long)*
 
-Search and replace across multiple files in the workspace using Eclipse's text search engine. Reports per file how many occurrences were found and how many were replaced; the two differ when a file could not be fully updated.
+Search and replace across multiple files in the workspace using Eclipse's text search engine. Reports per file how many occurrences were found and how many were replaced; the two differ when a file could not be fully updated. Pass projectNames to narrow the search to the named open projects; omit it or leave it blank to search every open project.
 
 | Parameter | Type | | Description |
 |---|---|---|---|
 | `containingText` | string | \* | Plain text to find (not regex) |
 | `replacementText` | string | \* | Replacement text (can be empty) |
 | `fileNamePatterns` | string |  | Optional comma-separated file name patterns (e.g. "*.java,*.xml"). If omitted, all files are searched. |
+| `projectNames` | string |  | Optional comma-separated exact names of open projects to search (use listProjects to find them). If omitted or blank, all open projects are searched. |
 
 **Returns** [`SearchReplaceResponse`](#searchreplaceresponse)
 

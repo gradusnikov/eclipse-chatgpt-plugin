@@ -68,11 +68,30 @@ public class ResourceService
      */
     public List<String> findFiles( String[] fileNamePatterns, Integer maxResults )
     {
+        return findFiles( fileNamePatterns, null, maxResults );
+    }
+
+    /**
+     * Finds workspace files matching the given glob patterns, narrowed to the
+     * comma-separated open project names when {@code projectNames} is given.
+     *
+     * @param fileNamePatterns
+     *            Glob patterns (e.g. "*.java", "pom.xml"). If omitted, defaults
+     *            to "*".
+     * @param projectNames
+     *            Comma-separated exact names of open projects to search; omitted or
+     *            blank searches every open project
+     * @param maxResults
+     *            Maximum number of results to return (<=0 means default 200)
+     * @return List of workspace-relative file paths
+     */
+    public List<String> findFiles( String[] fileNamePatterns, String projectNames, Integer maxResults )
+    {
         Pattern fileNamePattern = ResourceUtilities.globPatternsToRegex( fileNamePatterns );
 
         int limit = ( maxResults == null || maxResults <= 0 ) ? 200 : maxResults.intValue();
 
-        IResource[] roots = getOpenProjectsAsRoots();
+        IResource[] roots = SearchService.resolveRoots( projectNames );
         if ( roots.length == 0 )
         {
             return List.of();
@@ -128,20 +147,6 @@ public class ResourceService
             logger.error( "Error finding files: " + e.getMessage(), e );
             throw new RuntimeException( "Error finding files: " + ExceptionUtils.getRootCauseMessage( e ), e );
         }
-    }
-
-    private static IResource[] getOpenProjectsAsRoots()
-    {
-        IProject[] projects = ResourcesPlugin.getWorkspace().getRoot().getProjects();
-        List<IResource> roots = new ArrayList<>();
-        for ( IProject project : projects )
-        {
-            if ( project != null && project.exists() && project.isOpen() )
-            {
-                roots.add( project );
-            }
-        }
-        return roots.toArray( IResource[]::new );
     }
 
     /** Reads a supported raster image from an accessible workspace project. */

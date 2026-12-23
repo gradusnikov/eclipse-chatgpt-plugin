@@ -126,6 +126,16 @@ public class SearchService
     public List<SearchAndReplaceResult> searchAndReplace(String containingText, String replacementText,
             String... fileNamePatterns)
     {
+        return searchAndReplace(containingText, replacementText, fileNamePatterns, null);
+    }
+
+    /**
+     * Search and replace across the workspace using Eclipse's {@link TextSearchEngine},
+     * narrowed to the comma-separated open project names when {@code projectNames} is given.
+     */
+    public List<SearchAndReplaceResult> searchAndReplace(String containingText, String replacementText,
+            String[] fileNamePatterns, String projectNames)
+    {
         if (containingText == null || containingText.isBlank())
         {
             throw new IllegalArgumentException("containingText must not be null/blank");
@@ -137,7 +147,7 @@ public class SearchService
 
         Pattern matchPattern = Pattern.compile(Pattern.quote(containingText));
 
-        IResource[] roots = getOpenProjectsAsRoots();
+        IResource[] roots = resolveRoots(projectNames);
         if (roots.length == 0)
         {
             return List.of();
@@ -367,7 +377,12 @@ public class SearchService
         }
     }
 
-    private static IResource[] resolveRoots(String projectNames)
+    /**
+     * Resolves the comma-separated open project names to search roots, or every open
+     * project when {@code projectNames} is null or blank. Unknown or closed names are
+     * rejected before any search runs.
+     */
+    static IResource[] resolveRoots(String projectNames)
     {
         if (projectNames == null || projectNames.isBlank())
         {
