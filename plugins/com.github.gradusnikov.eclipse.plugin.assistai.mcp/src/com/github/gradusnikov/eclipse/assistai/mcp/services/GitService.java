@@ -775,7 +775,8 @@ public class GitService
         String inputPath = filePath.replace('\\', '/');
         Path normalizedPath = Path.of(inputPath).normalize();
         String normalized = normalizedPath.toString().replace('\\', '/');
-        if (inputPath.isBlank() || normalizedPath.isAbsolute() || normalized.equals("..") || normalized.startsWith("../")
+        if (inputPath.isBlank() || normalizedPath.isAbsolute() || normalizedPath.getRoot() != null
+                || normalized.equals("..") || normalized.startsWith("../")
                 || inputPath.matches("^[A-Za-z]:.*"))
         {
             throw new IllegalArgumentException("File path must be relative to the Eclipse project: " + filePath);
@@ -1333,7 +1334,8 @@ public class GitService
             }
             Path normalizedPath = Path.of(path).normalize();
             String normalized = normalizedPath.toString().replace('\\', '/');
-            if (normalizedPath.isAbsolute() || normalized.equals("..") || normalized.startsWith("../")
+            if (normalizedPath.isAbsolute() || normalizedPath.getRoot() != null
+                    || normalized.equals("..") || normalized.startsWith("../")
                     || path.matches("^[A-Za-z]:.*"))
             {
                 throw new IllegalArgumentException("Path must be relative to the Eclipse project: " + raw.trim());

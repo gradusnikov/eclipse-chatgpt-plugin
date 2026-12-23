@@ -353,6 +353,30 @@ public class GitServiceRemoteAndLayoutPDETest
     }
 
     @Test
+    public void rootedPathsWithoutADriveAreRejectedByEveryGitOperation()
+    {
+        assertRootedPathRejected( "/outside.txt" );
+        assertRootedPathRejected( "\\outside.txt" );
+    }
+
+    private void assertRootedPathRejected( String path )
+    {
+        String expectedMessage = "Path must be relative to the Eclipse project: " + path;
+
+        assertEquals( expectedMessage, assertThrows( IllegalArgumentException.class,
+                () -> service.addFiles( NESTED, path ) ).getMessage() );
+        assertEquals( expectedMessage, assertThrows( IllegalArgumentException.class,
+                () -> service.resetFiles( NESTED, path ) ).getMessage() );
+        assertEquals( expectedMessage, assertThrows( IllegalArgumentException.class,
+                () -> service.removeFromIndex( NESTED, path ) ).getMessage() );
+        assertEquals( expectedMessage, assertThrows( IllegalArgumentException.class,
+                () -> service.getDiff( NESTED, false, path, false ) ).getMessage() );
+        assertEquals( "File path must be relative to the Eclipse project: " + path,
+                assertThrows( IllegalArgumentException.class,
+                        () -> service.readFileAtRevision( NESTED, path, "HEAD" ) ).getMessage() );
+    }
+
+    @Test
     public void explicitFalseKeepsTheProjectRelativeBehaviour() throws Exception
     {
         writeRepo( "outside.txt", "outside\n" );
