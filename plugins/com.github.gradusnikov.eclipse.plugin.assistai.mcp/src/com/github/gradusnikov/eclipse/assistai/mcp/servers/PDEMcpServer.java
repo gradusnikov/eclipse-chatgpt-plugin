@@ -151,7 +151,11 @@ public class PDEMcpServer
                            + " via the other arguments (running whatever the launcher is already scoped to), where the "
                            + "default is 'fromLauncher'.",
                        required = false)
-            String junitVersion)
+            String junitVersion,
+            @ToolParam(name = "vmArgs",
+                       description = "Optional JVM arguments for this run (e.g. '-javaagent:/path/agent.jar -Dfoo=bar'). They are added after the VM arguments launcherName's configuration already has, and are never saved to any launch configuration",
+                       required = false)
+            String vmArgs)
     {
         int timeoutSeconds = Optional.ofNullable(parseOptionalInt("timeout", timeout)).orElse(60);
         boolean coverage = Optional.ofNullable(withCoverage).map(Boolean::parseBoolean).orElse(false);
@@ -171,7 +175,7 @@ public class PDEMcpServer
             }
             return pdeService.runJUnitPluginTestMethod(
                 projectName, classes.get( 0 ), methodName,
-                timeoutSeconds, coverage, allPlugins, extras, launcherName, junitVersion );
+                timeoutSeconds, coverage, allPlugins, extras, launcherName, junitVersion, vmArgs );
         }
         else if ( className != null && !className.isBlank() )
         {
@@ -186,24 +190,24 @@ public class PDEMcpServer
             if ( classes.size() > 1 )
             {
                 response = pdeService.runJUnitPluginTestClasses(
-                    projectName, classes, timeoutSeconds, allPlugins, extras, launcherName, junitVersion );
+                    projectName, classes, timeoutSeconds, allPlugins, extras, launcherName, junitVersion, vmArgs );
             }
             else
             {
                 response = pdeService.runJUnitPluginTestClass(
                     projectName, classes.get( 0 ), timeoutSeconds, coverage, allPlugins, extras, launcherName,
-                    junitVersion );
+                    junitVersion, vmArgs );
             }
         }
         else if ( packageName != null && !packageName.isBlank() )
         {
             response = pdeService.runJUnitPluginTestPackage(
-                projectName, packageName, timeoutSeconds, coverage, allPlugins, extras, launcherName, junitVersion );
+                projectName, packageName, timeoutSeconds, coverage, allPlugins, extras, launcherName, junitVersion, vmArgs );
         }
         else
         {
             response = pdeService.runJUnitPluginTests(
-                projectName, timeoutSeconds, coverage, allPlugins, extras, launcherName, junitVersion );
+                projectName, timeoutSeconds, coverage, allPlugins, extras, launcherName, junitVersion, vmArgs );
         }
         return response;
     }

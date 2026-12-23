@@ -322,6 +322,23 @@ public class PDEService
                                         boolean includeAllPlugins, List<String> additionalBundles,
                                         String launcherName, String junitVersion )
     {
+        return runJUnitPluginTests( projectName, timeout, withCoverage, includeAllPlugins, additionalBundles, launcherName, junitVersion, null );
+    }
+
+    /**
+     * Runs all JUnit Plug-in Tests in the given project, optionally using a saved launch
+     * configuration as a base and/or an explicit JUnit engine version.
+     *
+     * @param launcherName optional saved launch config name; when set all its settings are
+     *                     reused (VM args, bundle selection, etc.) and only the project/
+     *                     container targeting attributes are overridden
+     * @param junitVersion "auto", "fromLauncher", "3", "4", "5", or "6" - see {@link UnitTestService#resolveTestKind}
+     * @param vmArgs extra JVM arguments for this run only, added after those the launch configuration has; may be null
+     */
+    public TestRunResponse runJUnitPluginTests( String projectName, Integer timeout, boolean withCoverage,
+                                        boolean includeAllPlugins, List<String> additionalBundles,
+                                        String launcherName, String junitVersion, String vmArgs )
+    {
         Objects.requireNonNull( projectName, "Project name cannot be null" );
         if ( projectName.isEmpty() )
         {
@@ -334,7 +351,7 @@ public class PDEService
         {
             IJavaProject javaProject = getJavaProject( projectName );
             return launchJUnitPluginTests( javaProject, null, List.of(), waitSeconds, withCoverage,
-                includeAllPlugins, additionalBundles, launcherName, junitVersion );
+                includeAllPlugins, additionalBundles, launcherName, junitVersion, vmArgs );
         }
         catch ( ProjectNotFoundException e )
         {
@@ -399,6 +416,23 @@ public class PDEService
                                             List<String> additionalBundles, String launcherName,
                                             String junitVersion )
     {
+        return runJUnitPluginTestClass( projectName, className, timeout, withCoverage, includeAllPlugins, additionalBundles, launcherName, junitVersion, null );
+    }
+
+    /**
+     * Runs JUnit Plug-in Tests for a specific class, optionally using a saved launch
+     * configuration as a base and/or an explicit JUnit engine version.
+     *
+     * @param launcherName optional saved launch config name; when set all its settings are
+     *                     reused and only the project/class targeting attributes are overridden
+     * @param junitVersion "auto", "fromLauncher", "3", "4", "5", or "6" - see {@link UnitTestService#resolveTestKind}
+     * @param vmArgs extra JVM arguments for this run only, added after those the launch configuration has; may be null
+     */
+    public TestRunResponse runJUnitPluginTestClass( String projectName, String className, Integer timeout,
+                                            boolean withCoverage, boolean includeAllPlugins,
+                                            List<String> additionalBundles, String launcherName,
+                                            String junitVersion, String vmArgs )
+    {
         Objects.requireNonNull( projectName, "Project name cannot be null" );
         Objects.requireNonNull( className, "Class name cannot be null" );
         int waitSeconds = normalizeTimeout( timeout );
@@ -416,7 +450,7 @@ public class PDEService
                     elapsed( startMillis ) );
             }
             return launchJUnitPluginTests( javaProject, null, List.of( type ), waitSeconds, withCoverage,
-                includeAllPlugins, additionalBundles, launcherName, junitVersion );
+                includeAllPlugins, additionalBundles, launcherName, junitVersion, vmArgs );
         }
         catch ( ProjectNotFoundException e )
         {
@@ -468,6 +502,23 @@ public class PDEService
                                                      boolean includeAllPlugins, List<String> additionalBundles,
                                                      String launcherName, String junitVersion )
     {
+        return runJUnitPluginTestMethod( projectName, className, methodName, timeout, withCoverage, includeAllPlugins, additionalBundles, launcherName, junitVersion, null );
+    }
+
+    /**
+     * Runs a single JUnit Plug-in Test method, optionally using a saved launch configuration as a
+     * base and/or an explicit JUnit engine version.
+     *
+     * @param launcherName optional saved launch config name; when set all its settings are
+     *                     reused and only the project/class/method targeting attributes are overridden
+     * @param junitVersion "auto", "fromLauncher", "3", "4", "5", or "6" - see {@link UnitTestService#resolveTestKind}
+     * @param vmArgs extra JVM arguments for this run only, added after those the launch configuration has; may be null
+     */
+    public TestRunResponse runJUnitPluginTestMethod( String projectName, String className, String methodName,
+                                                     Integer timeout, boolean withCoverage,
+                                                     boolean includeAllPlugins, List<String> additionalBundles,
+                                                     String launcherName, String junitVersion, String vmArgs )
+    {
         Objects.requireNonNull( projectName, "Project name cannot be null" );
         Objects.requireNonNull( className, "Class name cannot be null" );
         Objects.requireNonNull( methodName, "Method name cannot be null" );
@@ -486,7 +537,7 @@ public class PDEService
                     elapsed( startMillis ) );
             }
             return launchJUnitPluginTests( javaProject, null, List.of( type ), methodName, waitSeconds,
-                withCoverage, includeAllPlugins, additionalBundles, launcherName, junitVersion );
+                withCoverage, includeAllPlugins, additionalBundles, launcherName, junitVersion, vmArgs );
         }
         catch ( ProjectNotFoundException e )
         {
@@ -544,6 +595,22 @@ public class PDEService
                                              List<String> additionalBundles, String launcherName,
                                              String junitVersion )
     {
+        return runJUnitPluginTestClasses( projectName, classNames, timeout, includeAllPlugins, additionalBundles, launcherName, junitVersion, null );
+    }
+
+    /**
+     * Runs selected JUnit Plug-in Test classes in a single PDE launch, optionally using a saved
+     * launch configuration as a base and/or an explicit JUnit engine version.
+     *
+     * @param launcherName optional saved launch config name
+     * @param junitVersion "auto", "fromLauncher", "3", "4", "5", or "6" - see {@link UnitTestService#resolveTestKind}
+     * @param vmArgs extra JVM arguments for this run only, added after those the launch configuration has; may be null
+     */
+    public TestRunResponse runJUnitPluginTestClasses( String projectName, List<String> classNames,
+                                             Integer timeout, boolean includeAllPlugins,
+                                             List<String> additionalBundles, String launcherName,
+                                             String junitVersion, String vmArgs )
+    {
         Objects.requireNonNull( projectName, "Project name cannot be null" );
         Objects.requireNonNull( classNames, "Class names cannot be null" );
         if ( projectName.isEmpty() )
@@ -599,7 +666,7 @@ public class PDEService
             }
 
             return launchJUnitPluginTests( javaProject, null, testClasses, waitSeconds, false,
-                includeAllPlugins, additionalBundles, launcherName, junitVersion );
+                includeAllPlugins, additionalBundles, launcherName, junitVersion, vmArgs );
         }
         catch ( ProjectNotFoundException e )
         {
@@ -667,6 +734,23 @@ public class PDEService
                                               boolean includeAllPlugins, List<String> additionalBundles,
                                               String launcherName, String junitVersion )
     {
+        return runJUnitPluginTestPackage( projectName, packageName, timeout, withCoverage, includeAllPlugins, additionalBundles, launcherName, junitVersion, null );
+    }
+
+    /**
+     * Runs JUnit Plug-in Tests for all test classes in a specific package, optionally using a saved
+     * launch configuration as a base and/or an explicit JUnit engine version.
+     *
+     * @param launcherName optional saved launch config name; when set all its settings are reused
+     *                     and only the project/package targeting attributes are overridden
+     * @param junitVersion "auto", "fromLauncher", "3", "4", "5", or "6" - see {@link UnitTestService#resolveTestKind}
+     * @param vmArgs extra JVM arguments for this run only, added after those the launch configuration has; may be null
+     */
+    public TestRunResponse runJUnitPluginTestPackage( String projectName, String packageName,
+                                              Integer timeout, boolean withCoverage,
+                                              boolean includeAllPlugins, List<String> additionalBundles,
+                                              String launcherName, String junitVersion, String vmArgs )
+    {
         Objects.requireNonNull( projectName, "Project name cannot be null" );
         Objects.requireNonNull( packageName, "Package name cannot be null" );
         if ( projectName.isEmpty() )
@@ -692,7 +776,7 @@ public class PDEService
                     elapsed( startMillis ) );
             }
             return launchJUnitPluginTests( javaProject, pkg, List.of(), waitSeconds, withCoverage,
-                includeAllPlugins, additionalBundles, launcherName, junitVersion );
+                includeAllPlugins, additionalBundles, launcherName, junitVersion, vmArgs );
         }
         catch ( ProjectNotFoundException e )
         {
@@ -739,7 +823,7 @@ public class PDEService
                                             boolean includeAllPlugins, List<String> additionalBundles )
     {
         return launchJUnitPluginTests( javaProject, packageFragment, testClasses, null, timeout,
-            withCoverage, includeAllPlugins, additionalBundles, null, null, false );
+            withCoverage, includeAllPlugins, additionalBundles, null, null, null, false );
     }
 
     /**
@@ -753,7 +837,7 @@ public class PDEService
                                             List<String> additionalBundles, String launcherName )
     {
         return launchJUnitPluginTests( javaProject, packageFragment, testClasses, methodName, timeout,
-            withCoverage, includeAllPlugins, additionalBundles, launcherName, null, true );
+            withCoverage, includeAllPlugins, additionalBundles, launcherName, null, null, true );
     }
 
     /**
@@ -766,10 +850,10 @@ public class PDEService
                                             List<IType> testClasses, String methodName, int timeout,
                                             boolean withCoverage, boolean includeAllPlugins,
                                             List<String> additionalBundles, String launcherName,
-                                            String junitVersion )
+                                            String junitVersion, String vmArgs )
     {
         return launchJUnitPluginTests( javaProject, packageFragment, testClasses, methodName, timeout,
-            withCoverage, includeAllPlugins, additionalBundles, launcherName, junitVersion, true );
+            withCoverage, includeAllPlugins, additionalBundles, launcherName, junitVersion, vmArgs, true );
     }
 
     /**
@@ -779,10 +863,10 @@ public class PDEService
     private TestRunResponse launchJUnitPluginTests( IJavaProject javaProject, IPackageFragment packageFragment,
                                             List<IType> testClasses, int timeout, boolean withCoverage,
                                             boolean includeAllPlugins, List<String> additionalBundles,
-                                            String launcherName, String junitVersion )
+                                            String launcherName, String junitVersion, String vmArgs )
     {
         return launchJUnitPluginTests( javaProject, packageFragment, testClasses, null, timeout,
-            withCoverage, includeAllPlugins, additionalBundles, launcherName, junitVersion, false );
+            withCoverage, includeAllPlugins, additionalBundles, launcherName, junitVersion, vmArgs, false );
     }
 
     /**
@@ -790,12 +874,13 @@ public class PDEService
      * When {@code launcherName} is non-null, that saved configuration is used as a base.
      * When {@code methodName} is non-null and {@code singleMethod} is true, only that method
      * is executed via {@link SelectedJUnitPluginLaunchDelegate}.
+     * {@code vmArgs} are added for this launch only and never saved.
      */
     private TestRunResponse launchJUnitPluginTests( IJavaProject javaProject, IPackageFragment packageFragment,
                                             List<IType> testClasses, String methodName, int timeout,
                                             boolean withCoverage, boolean includeAllPlugins,
                                             List<String> additionalBundles, String launcherName,
-                                            String junitVersion, boolean singleMethod )
+                                            String junitVersion, String vmArgs, boolean singleMethod )
     {
         CountDownLatch latch = new CountDownLatch( 1 );
         UnitTestService.TestRunResult[] testRunResults = new UnitTestService.TestRunResult[1];
@@ -1004,7 +1089,8 @@ public class PDEService
             // Only the AssistAI-owned deterministic configuration is persisted. A named
             // launcher is launched directly off its working copy so the user's saved
             // configuration is left exactly as they set it up.
-            ILaunchConfiguration configuration = usingNamedLauncher ? workingCopy : workingCopy.doSave();
+            ILaunchConfiguration configuration = UnitTestService.withExtraVmArgs(
+                usingNamedLauncher ? workingCopy : workingCopy.doSave(), vmArgs );
 
             // Log workspace location so it's visible in test output and MCP tool results
             String wsLocation = configuration.getAttribute( IPDELauncherConstants.LOCATION, (String) null );
