@@ -906,24 +906,26 @@ Explains how a Java type resolves on one Eclipse project's classpath: which clas
 
 ### `fileSearch` *(long)*
 
-Searches for a plain substring in workspace files using Eclipse's text search engine. Each match reports projectName, filePath and a 1-based lineNumber, which can be passed straight to the reading and editing tools.
+Searches for a plain substring in workspace files using Eclipse's text search engine. Each match reports projectName, filePath and a 1-based lineNumber, which can be passed straight to the reading and editing tools. Pass projectNames to narrow the search to the named open projects; omit it to search every open project.
 
 | Parameter | Type | | Description |
 |---|---|---|---|
 | `containingText` | string | \* | Text that must be contained in a line (plain substring, not regex) |
 | `fileNamePatterns` | string |  | Optional comma-separated file name patterns (e.g. "*.java,*.xml"). If omitted, all files are searched. |
+| `projectNames` | string |  | Optional comma-separated exact names of open projects to search (use listProjects to find them). If omitted, all open projects are searched. |
 | `maxResults` | integer |  | Maximum number of matches to return (default: 200). The response reports whether it was truncated. |
 
 **Returns** [`SearchResponse`](#searchresponse)
 
 ### `fileSearchRegExp` *(long)*
 
-Searches workspace files using a Java regular expression via Eclipse's text search engine. Each match reports projectName, filePath and a 1-based lineNumber.
+Searches workspace files using a Java regular expression via Eclipse's text search engine. Each match reports projectName, filePath and a 1-based lineNumber. Pass projectNames to narrow the search to the named open projects; omit it to search every open project.
 
 | Parameter | Type | | Description |
 |---|---|---|---|
 | `pattern` | string | \* | Java regular expression |
 | `fileNamePatterns` | string |  | Optional comma-separated file name patterns (e.g. "*.java,*.xml"). If omitted, all files are searched. |
+| `projectNames` | string |  | Optional comma-separated exact names of open projects to search (use listProjects to find them). If omitted, all open projects are searched. |
 | `maxResults` | integer |  | Maximum number of matches to return (default: 200). The response reports whether it was truncated. |
 
 **Returns** [`SearchResponse`](#searchresponse)
