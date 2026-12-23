@@ -1,6 +1,7 @@
 package com.github.gradusnikov.eclipse.assistai.mcp.services;
 
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -1068,17 +1069,127 @@ public class JavaLaunchService
      */
     public String removeAllBreakpoints()
     {
-        IBreakpoint[] breakpoints = DebugPlugin.getDefault().getBreakpointManager().getBreakpoints();
+        return removeAllBreakpoints( null );
+    }
+
+    /**
+     * Removes all breakpoints from the workspace, or only those whose source project is
+     * one of {@code projectNames}.
+     * <p>
+     * The names are resolved the way {@code cleanProjects} resolves its scope:
+     * comma-separated exact names of open projects, trimmed, empty entries skipped and
+     * duplicates dropped, keeping the order given. An unknown or closed project is
+     * refused before anything is removed, so a bad name deletes nothing. Under a scope,
+     * breakpoints in other projects and breakpoints whose project cannot be resolved
+     * are left alone.
+     *
+     * @param projectNames comma-separated exact names of open projects, or null/blank
+     *        to remove every breakpoint in the workspace
+     * @return how many breakpoints were removed; under a scope, how many breakpoints
+     *         outside the named projects were left
+     */
+    public String removeAllBreakpoints( String projectNames )
+    {
+        IBreakpointManager manager = DebugPlugin.getDefault().getBreakpointManager();
+        if ( projectNames == null || projectNames.isBlank() )
+        {
+            IBreakpoint[] breakpoints = manager.getBreakpoints();
+            removeBreakpoints( manager, breakpoints );
+            return "Removed " + breakpoints.length + " breakpoint(s).";
+        }
+
+        List<String> projects = resolveBreakpointProjects( projectNames );
+        IBreakpoint[] breakpoints = manager.getBreakpoints();
+        List<IBreakpoint> selected = new ArrayList<>();
+        for ( IBreakpoint breakpoint : breakpoints )
+        {
+            String project = breakpointProject( breakpoint );
+            if ( project != null && projects.contains( project ) )
+            {
+                selected.add( breakpoint );
+            }
+        }
+        removeBreakpoints( manager, selected.toArray( IBreakpoint[]::new ) );
+        return "Removed " + selected.size() + " breakpoint(s) in " + String.join( ", ", projects ) + ". "
+                + ( breakpoints.length - selected.size() ) + " breakpoint(s) outside the named projects left.";
+    }
+
+    private void removeBreakpoints( IBreakpointManager manager, IBreakpoint[] breakpoints )
+    {
         try
         {
-            DebugPlugin.getDefault().getBreakpointManager().removeBreakpoints(breakpoints, true);
+            manager.removeBreakpoints( breakpoints, true );
         }
-        catch (CoreException e)
+        catch ( CoreException e )
         {
-            logger.error("Error removing breakpoints", e);
+            logger.error( "Error removing breakpoints", e );
             throw new IllegalStateException( "Could not remove the breakpoints: " + e.getMessage(), e );
         }
-        return "Removed " + breakpoints.length + " breakpoint(s).";
+    }
+
+    /**
+     * The open projects a scope names, in the order given and without duplicates.
+     */
+    private List<String> resolveBreakpointProjects( String projectNames )
+    {
+        LinkedHashSet<String> names = new LinkedHashSet<>();
+        for ( String name : projectNames.split( "," ) )
+        {
+            String trimmed = name.trim();
+            if ( !trimmed.isEmpty() )
+            {
+                names.add( trimmed );
+            }
+        }
+        if ( names.isEmpty() )
+        {
+            throw new IllegalArgumentException( "projectNames names no project: '" + projectNames + "'." );
+        }
+
+        List<String> missing = new ArrayList<>();
+        List<String> closed = new ArrayList<>();
+        for ( String name : names )
+        {
+            IProject project = ResourcesPlugin.getWorkspace().getRoot().getProject( name );
+            if ( !project.exists() )
+            {
+                missing.add( name );
+            }
+            else if ( !project.isOpen() )
+            {
+                closed.add( name );
+            }
+        }
+        if ( !missing.isEmpty() || !closed.isEmpty() )
+        {
+            throw new IllegalArgumentException( ( missing.isEmpty() ? "" : "No such project: " + String.join( ", ", missing ) + ". " )
+                    + ( closed.isEmpty() ? "" : "Closed, so it cannot be built: " + String.join( ", ", closed ) + ". " )
+                    + "Use listProjects for the exact names." );
+        }
+        return List.copyOf( names );
+    }
+
+    /**
+     * The project a breakpoint's marker names, resolved the way
+     * {@link #describeBreakpoint(IBreakpoint)} resolves it, or null when the marker has
+     * no project or file to name.
+     */
+    private String breakpointProject( IBreakpoint breakpoint )
+    {
+        String typeName = null;
+        try
+        {
+            if ( breakpoint instanceof IJavaBreakpoint javaBreakpoint )
+            {
+                typeName = javaBreakpoint.getTypeName();
+            }
+        }
+        catch ( CoreException e )
+        {
+            logger.error( "Error reading breakpoint " + breakpoint, e );
+        }
+        SourceLocation location = breakpointSource( breakpoint, typeName );
+        return location == null ? null : location.projectName();
     }
 
     /**
