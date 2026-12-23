@@ -1,10 +1,13 @@
 package com.github.gradusnikov.eclipse.assistai.mcp.services;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -31,6 +34,7 @@ import org.junit.jupiter.api.Test;
 import com.github.gradusnikov.eclipse.assistai.Activator;
 import com.github.gradusnikov.eclipse.assistai.mcp.annotations.Tool;
 import com.github.gradusnikov.eclipse.assistai.mcp.annotations.ToolParam;
+import com.github.gradusnikov.eclipse.assistai.mcp.results.SearchReplaceResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.SearchResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.servers.EclipseIntegrationsMcpServer;
 import com.github.gradusnikov.eclipse.assistai.services.AiIgnoreService;
@@ -52,10 +56,7 @@ public class SearchServicePDETest
         token = "SEARCH_SCOPE_TOKEN_" + UUID.randomUUID().toString().replace( "-", "" );
         projectA = createJavaProject( "SearchScopeA" );
         projectB = createJavaProject( "SearchScopeB" );
-        write( projectA, "src/Alpha.java", "public class Alpha { String marker = \"" + token + "\"; }\n" );
-        write( projectA, "notes.txt", "marker=" + token + "\n" );
-        write( projectB, "src/Beta.java", "public class Beta { String marker = \"" + token + "\"; }\n" );
-        write( projectB, "notes.txt", "marker=" + token + "\n" );
+        writeFixtureFiles();
 
         IEclipseContext context = EclipseContextFactory.create();
         context.set( ILog.class, Activator.getDefault().getLog() );
@@ -187,9 +188,176 @@ public class SearchServicePDETest
                 && "src/Alpha.java".equals( match.filePath() ) ) );
     }
 
+    @Test
+    public void searchAndReplaceWithoutProjectNamesReplacesInBothProjects() throws Exception
+    {
+        service.searchAndReplace( token, "replaced", new String[] { "*.java" } );
+
+        assertEquals( "public class Alpha { String marker = \"replaced\"; }\n",
+                text( projectA.getFile( "src/Alpha.java" ) ) );
+        assertEquals( "public class Beta { String marker = \"replaced\"; }\n",
+                text( projectB.getFile( "src/Beta.java" ) ) );
+        assertEquals( notesContent(), text( projectA.getFile( "notes.txt" ) ) );
+        assertEquals( notesContent(), text( projectB.getFile( "notes.txt" ) ) );
+    }
+
+    @Test
+    public void searchAndReplaceProjectNamesLeavesOtherProjectsUntouched() throws Exception
+    {
+        byte[] betaBefore = bytes( projectB.getFile( "src/Beta.java" ) );
+        byte[] notesBBefore = bytes( projectB.getFile( "notes.txt" ) );
+
+        List<SearchService.SearchAndReplaceResult> results = service.searchAndReplace( token, "replaced",
+                new String[0], projectA.getName() );
+
+        assertEquals( 2, results.size() );
+        assertTrue( results.stream()
+                .allMatch( result -> projectA.getName().equals( result.file().getProject().getName() ) ) );
+        assertTrue( results.stream().allMatch( result -> result.replacementsMade() == 1 ) );
+        assertEquals( "public class Alpha { String marker = \"replaced\"; }\n",
+                text( projectA.getFile( "src/Alpha.java" ) ) );
+        assertEquals( "marker=replaced\n", text( projectA.getFile( "notes.txt" ) ) );
+        assertArrayEquals( betaBefore, bytes( projectB.getFile( "src/Beta.java" ) ) );
+        assertArrayEquals( notesBBefore, bytes( projectB.getFile( "notes.txt" ) ) );
+    }
+
+    @Test
+    public void searchAndReplaceProjectNamesAndFileNamePatternsCombine() throws Exception
+    {
+        byte[] betaBefore = bytes( projectB.getFile( "src/Beta.java" ) );
+        byte[] notesABefore = bytes( projectA.getFile( "notes.txt" ) );
+        byte[] notesBBefore = bytes( projectB.getFile( "notes.txt" ) );
+
+        List<SearchService.SearchAndReplaceResult> results = service.searchAndReplace( token, "replaced",
+                new String[] { "*.java" }, projectA.getName() );
+
+        assertEquals( 1, results.size() );
+        assertEquals( projectA.getName(), results.get( 0 ).file().getProject().getName() );
+        assertEquals( "src/Alpha.java", results.get( 0 ).file().getProjectRelativePath().toString() );
+        assertEquals( 1, results.get( 0 ).replacementsMade() );
+        assertEquals( "public class Alpha { String marker = \"replaced\"; }\n",
+                text( projectA.getFile( "src/Alpha.java" ) ) );
+        assertArrayEquals( betaBefore, bytes( projectB.getFile( "src/Beta.java" ) ) );
+        assertArrayEquals( notesABefore, bytes( projectA.getFile( "notes.txt" ) ) );
+        assertArrayEquals( notesBBefore, bytes( projectB.getFile( "notes.txt" ) ) );
+    }
+
+    @Test
+    public void searchAndReplaceBlankProjectNamesReplacesWholeWorkspace() throws Exception
+    {
+        for ( String projectNames : Arrays.asList( null, "", "   ", "\t\n" ) )
+        {
+            writeFixtureFiles();
+
+            service.searchAndReplace( token, "replaced", new String[] { "*.java" }, projectNames );
+
+            assertEquals( "public class Alpha { String marker = \"replaced\"; }\n",
+                    text( projectA.getFile( "src/Alpha.java" ) ), "projectNames=" + projectNames );
+            assertEquals( "public class Beta { String marker = \"replaced\"; }\n",
+                    text( projectB.getFile( "src/Beta.java" ) ), "projectNames=" + projectNames );
+        }
+    }
+
+    @Test
+    public void searchAndReplaceUnknownProjectNameIsRejectedBeforeChangingFiles() throws Exception
+    {
+        String missing = "MissingSearchProject_" + UUID.randomUUID().toString().replace( "-", "" );
+        byte[] alphaBefore = bytes( projectA.getFile( "src/Alpha.java" ) );
+        byte[] betaBefore = bytes( projectB.getFile( "src/Beta.java" ) );
+        byte[] notesBefore = bytes( projectA.getFile( "notes.txt" ) );
+
+        IllegalArgumentException error = assertThrows( IllegalArgumentException.class,
+                () -> service.searchAndReplace( token, "replaced", new String[0],
+                        projectA.getName() + ", " + missing ) );
+
+        assertEquals( "No such project: " + missing + ". Use listProjects for the exact names.", error.getMessage() );
+        assertArrayEquals( alphaBefore, bytes( projectA.getFile( "src/Alpha.java" ) ) );
+        assertArrayEquals( betaBefore, bytes( projectB.getFile( "src/Beta.java" ) ) );
+        assertArrayEquals( notesBefore, bytes( projectA.getFile( "notes.txt" ) ) );
+    }
+
+    @Test
+    public void searchAndReplaceClosedProjectNameIsRejectedBeforeChangingFiles() throws Exception
+    {
+        byte[] alphaBefore = bytes( projectA.getFile( "src/Alpha.java" ) );
+        byte[] betaBefore = bytes( projectB.getFile( "src/Beta.java" ) );
+
+        projectB.close( monitor );
+
+        IllegalArgumentException error = assertThrows( IllegalArgumentException.class,
+                () -> service.searchAndReplace( token, "replaced", new String[0],
+                        projectA.getName() + ", " + projectB.getName() ) );
+
+        assertEquals( "Closed, so it cannot be built: " + projectB.getName() + ". Use listProjects for the exact names.",
+                error.getMessage() );
+        assertArrayEquals( alphaBefore, bytes( projectA.getFile( "src/Alpha.java" ) ) );
+        projectB.open( monitor );
+        assertArrayEquals( betaBefore, bytes( projectB.getFile( "src/Beta.java" ) ) );
+    }
+
+    @Test
+    public void searchAndReplaceToolDeclaresAndForwardsProjectNames() throws Exception
+    {
+        Method method = EclipseIntegrationsMcpServer.class.getMethod( "searchAndReplace", String.class, String.class,
+                String.class, String.class );
+        Tool tool = method.getAnnotation( Tool.class );
+        assertTrue( tool.description().contains( "projectNames" ) );
+        List<String> parameterNames = Arrays.stream( method.getParameters() )
+                .filter( parameter -> parameter.isAnnotationPresent( ToolParam.class ) )
+                .map( parameter -> parameter.getAnnotation( ToolParam.class ).name() )
+                .toList();
+        assertEquals( List.of( "containingText", "replacementText", "fileNamePatterns", "projectNames" ),
+                parameterNames );
+
+        EclipseIntegrationsMcpServer server = new EclipseIntegrationsMcpServer();
+        var field = EclipseIntegrationsMcpServer.class.getDeclaredField( "searchService" );
+        field.setAccessible( true );
+        field.set( server, service );
+        byte[] betaBefore = bytes( projectB.getFile( "src/Beta.java" ) );
+
+        SearchReplaceResponse response = server.searchAndReplace( token, "replaced", "*.java", projectA.getName() );
+
+        assertEquals( 1, response.filesChanged() );
+        assertEquals( 1, response.totalReplacements() );
+        assertEquals( projectA.getName(), response.files().get( 0 ).projectName() );
+        assertEquals( "src/Alpha.java", response.files().get( 0 ).filePath() );
+        assertArrayEquals( betaBefore, bytes( projectB.getFile( "src/Beta.java" ) ) );
+    }
+
     private static Method method( String name ) throws NoSuchMethodException
     {
         return EclipseIntegrationsMcpServer.class.getMethod( name, String.class, String.class, String.class, String.class );
+    }
+
+    private void writeFixtureFiles() throws CoreException
+    {
+        write( projectA, "src/Alpha.java", sourceContent( "Alpha" ) );
+        write( projectA, "notes.txt", notesContent() );
+        write( projectB, "src/Beta.java", sourceContent( "Beta" ) );
+        write( projectB, "notes.txt", notesContent() );
+    }
+
+    private String sourceContent( String className )
+    {
+        return "public class " + className + " { String marker = \"" + token + "\"; }\n";
+    }
+
+    private String notesContent()
+    {
+        return "marker=" + token + "\n";
+    }
+
+    private static byte[] bytes( IFile file ) throws CoreException, IOException
+    {
+        try ( InputStream in = file.getContents() )
+        {
+            return in.readAllBytes();
+        }
+    }
+
+    private static String text( IFile file ) throws CoreException, IOException
+    {
+        return new String( bytes( file ), StandardCharsets.UTF_8 );
     }
 
     private IProject createJavaProject( String name ) throws CoreException
@@ -208,7 +376,15 @@ public class SearchServicePDETest
     private void write( IProject project, String path, String content ) throws CoreException
     {
         IFile file = project.getFile( path );
-        file.create( new ByteArrayInputStream( content.getBytes( StandardCharsets.UTF_8 ) ), true, monitor );
+        ByteArrayInputStream source = new ByteArrayInputStream( content.getBytes( StandardCharsets.UTF_8 ) );
+        if ( file.exists() )
+        {
+            file.setContents( source, true, false, monitor );
+        }
+        else
+        {
+            file.create( source, true, monitor );
+        }
     }
 
     private List<String> allLocations()

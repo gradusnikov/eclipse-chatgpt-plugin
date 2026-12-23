@@ -936,30 +936,37 @@ public class EclipseIntegrationsMcpServer
     }
 
     @Tool( name = "findFiles", description = "Finds workspace files matching the given glob patterns. "
-            + "Each file reports projectName and a project-relative filePath, which is what the reading and editing tools take.",
+            + "Each file reports projectName and a project-relative filePath, which is what the reading and editing tools take. "
+            + "Pass projectNames to narrow the search to the named open projects; omit it or leave it blank to search every open project.",
             type = "object", outputType = FileListResponse.class )
     public FileListResponse findFiles(
             @ToolParam( name = "fileNamePatterns", description = "Comma-separated glob patterns (e.g. \"*.java, pom.xml\"). If omitted, defaults to '*'", required = false )
-            String fileNamePatterns, @ToolParam( name = "maxResults", type = "integer", description = "Maximum number of results to return (default: 200)", required = false )
+            String fileNamePatterns,
+            @ToolParam( name = "projectNames", description = "Optional comma-separated exact names of open projects to search (use listProjects to find them). If omitted or blank, all open projects are searched.", required = false )
+            String projectNames,
+            @ToolParam( name = "maxResults", type = "integer", description = "Maximum number of results to return (default: 200)", required = false )
             String maxResults )
     {
         String[] patterns = splitFileNamePatterns( fileNamePatterns );
         int limit = Optional.ofNullable( maxResults ).map( Integer::parseInt ).orElse( 0 );
-        return FileListResponse.from( patterns, resourceService.findFiles( patterns, limit ), limit );
+        return FileListResponse.from( patterns, resourceService.findFiles( patterns, projectNames, limit ), limit );
     }
 
     @Tool( name = "searchAndReplace", longExecution = true, description = "Search and replace across multiple files in the workspace using Eclipse's text search engine. "
-            + "Reports per file how many occurrences were found and how many were replaced; the two differ when a file could not be fully updated.",
+            + "Reports per file how many occurrences were found and how many were replaced; the two differ when a file could not be fully updated. "
+            + "Pass projectNames to narrow the search to the named open projects; omit it or leave it blank to search every open project.",
             type = "object", outputType = SearchReplaceResponse.class )
     public SearchReplaceResponse searchAndReplace( @ToolParam( name = "containingText", description = "Plain text to find (not regex)", required = true )
     String containingText, @ToolParam( name = "replacementText", description = "Replacement text (can be empty)", required = true )
     String replacementText,
             @ToolParam( name = "fileNamePatterns", description = "Optional comma-separated file name patterns (e.g. \"*.java,*.xml\"). If omitted, all files are searched.", required = false )
-            String fileNamePatterns )
+            String fileNamePatterns,
+            @ToolParam( name = "projectNames", description = "Optional comma-separated exact names of open projects to search (use listProjects to find them). If omitted or blank, all open projects are searched.", required = false )
+            String projectNames )
     {
         String[] patterns = splitFileNamePatterns( fileNamePatterns );
         return SearchReplaceResponse.from( containingText, replacementText,
-                searchService.searchAndReplace( containingText, replacementText, patterns ) );
+                searchService.searchAndReplace( containingText, replacementText, patterns, projectNames ) );
     }
 
     @Tool( name = "getMarkdownOutline", description = "Returns the heading structure (table of contents) of a Markdown file. Each heading carries its level, its 1-based index - which is "
