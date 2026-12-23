@@ -54,7 +54,7 @@ a `status` a caller can branch on, and `diagnostics` carrying a coded
 | [eclipse-coder](#eclipse-coder) | 24 |
 | [eclipse-context](#eclipse-context) | 7 |
 | [eclipse-git](#eclipse-git) | 30 |
-| [eclipse-ide](#eclipse-ide) | 49 |
+| [eclipse-ide](#eclipse-ide) | 50 |
 | [eclipse-pde](#eclipse-pde) | 6 |
 | [eclipse-runner](#eclipse-runner) | 21 |
 | [eclipse-tcpip-monitor](#eclipse-tcpip-monitor) | 14 |
@@ -903,6 +903,19 @@ Explains how a Java type resolves on one Eclipse project's classpath: which clas
 | `fullyQualifiedClassName` | string | \* | The fully qualified Java type name |
 
 **Returns** [`TypeResolutionResponse`](#typeresolutionresponse)
+
+### `exportJar` *(confirm)*
+
+Packages the compiled output folders of one or more open Java projects into one JAR file. Each named project contributes every file under its Java output folder (IJavaProject.getOutputLocation(), normally bin/), for example a library and its consumer project shipped together. Entries are written in sorted path order with forward slashes under a synthesized minimal Manifest-Version: 1.0 manifest; a META-INF/MANIFEST.MF inside an output folder is replaced by it. outputPath is an absolute file path outside the workspace projects; missing parent directories are created. The JAR is written beside outputPath and moved into place, so an existing file is replaced only once the new archive is complete, which overwritten reports. status is EXPORTED, or FAILED with no file written and a DiagnosticCode in diagnostics: PROJECT_NOT_FOUND or RESOURCE_NOT_ACCESSIBLE for an unknown or closed project, RESOURCE_NOT_ACCESSIBLE for a project, output or target excluded by .aiignore/.noai, RESOURCE_NOT_FOUND for a missing output folder or one with no packable files, RESOURCE_ALREADY_EXISTS when two projects output the same entry, VALIDATION_ERROR for bad arguments or a target inside a workspace project, and INTERNAL_ERROR when the archive cannot be written. sizeBytes is the JAR's size on disk and entryCount its entry count, including the manifest.
+
+**Confirmation** "Write the JAR for {projectNames} to {outputPath} (an existing file is replaced)?"
+
+| Parameter | Type | | Description |
+|---|---|---|---|
+| `projectNames` | string | \* | Comma-separated exact names of open Java projects whose output folders to package together (use listProjects to find them) |
+| `outputPath` | string | \* | Absolute path of the JAR file to write, outside the workspace projects. Missing parent directories are created and an existing file is replaced |
+
+**Returns** [`JarExportResponse`](#jarexportresponse)
 
 ### `fileSearch` *(long)*
 
@@ -2432,6 +2445,17 @@ Reads the content of the given web page and returns it as markdown, together wit
 | `classFilePath` | `String` |
 | `diagnostics` | [`Diagnostic`](#diagnostic)[] |
 
+### `JarExportResponse`
+
+| Field | Type |
+|---|---|
+| `status` | [`JarExportResponseStatus`](#jarexportresponsestatus) |
+| `outputPath` | `String` |
+| `overwritten` | `Boolean` |
+| `sizeBytes` | `long` |
+| `entryCount` | `int` |
+| `diagnostics` | [`Diagnostic`](#diagnostic)[] |
+
 ### `SearchResponse`
 
 | Field | Type |
@@ -3351,6 +3375,10 @@ Reads the content of the given web page and returns it as markdown, together wit
 ### `TypeResolutionResponseClasspathEntryKind`
 
 `SOURCE` \| `PROJECT` \| `LIBRARY` \| `VARIABLE` \| `CONTAINER` \| `UNKNOWN`
+
+### `JarExportResponseStatus`
+
+`EXPORTED` \| `FAILED`
 
 ### `SearchResponseSearchMatch`
 

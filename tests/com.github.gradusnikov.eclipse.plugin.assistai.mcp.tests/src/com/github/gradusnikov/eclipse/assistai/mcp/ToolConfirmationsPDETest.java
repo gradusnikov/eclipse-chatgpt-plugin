@@ -49,6 +49,6 @@ public class ToolConfirmationsPDETest
         }
         assertEquals( new TreeSet<>( Set.of( "deleteFile", "gitDiscardChanges", "gitResetToRevision", "gitDeleteBranch", "gitDeleteTag",
                 "gitPush", "restoreFileVersion", "deleteMonitor", "deleteTestNGLaunchConfiguration",
-                "deleteProject", "deleteDirectory" ) ), confirmed );
+                "deleteProject", "deleteDirectory", "exportJar" ) ), confirmed );
     }
 }
