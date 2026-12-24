@@ -85,6 +85,8 @@ import org.eclipse.jgit.api.errors.InvalidRemoteException;
 import org.eclipse.jgit.api.errors.RefNotFoundException;
 import org.eclipse.jgit.api.errors.TransportException;
 import org.eclipse.jgit.api.errors.WrongRepositoryStateException;
+import org.eclipse.jgit.errors.ConfigInvalidException;
+import org.eclipse.jgit.lib.Config;
 import org.eclipse.jgit.lib.ConfigConstants;
 import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.lib.StoredConfig;
@@ -107,6 +109,7 @@ import com.github.gradusnikov.eclipse.assistai.mcp.results.DiagnosticCode;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.GitBranchResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.GitCheckoutResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.GitCommitResponse;
+import com.github.gradusnikov.eclipse.assistai.mcp.results.GitConfigResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.GitDeleteBranchResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.GitDiffResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.GitLogResponse;
@@ -2422,6 +2425,227 @@ public class GitService
             logger.warn("Could not read the stored Git credentials for remote '" + remoteName + "': " + e.getMessage());
             return null;
         }
+    }
+
+    // -------------------------------------------------------------------------
+    // Configuration
+    // -------------------------------------------------------------------------
+
+    /**
+     * Reads or writes one key of the repository's Git configuration.
+     * <p>
+     * A read (no {@code value}, {@code unset} false) answers the effective value Git
+     * uses here - local overriding user/global overriding system - as well as the
+     * repository's own value. A write touches the repository's local configuration
+     * only: user/global and system settings are never modified. The response always
+     * reflects the state after the call. A value supplied through a file included with
+     * {@code include.path} cannot be removed from the repository's own config file, so
+     * unsetting it reports no change.
+     *
+     * @param key the configuration key in {@code section[.subsection].name} form
+     * @param value when non-null, the value to set in the local configuration
+     * @param unset when true (and {@code value} is null), removes the key from the
+     *            local configuration
+     */
+    public GitConfigResponse gitConfig(String projectName, String key, String value, boolean unset)
+    {
+        if (value != null && unset)
+        {
+            throw new IllegalArgumentException("Give either value or unset=true, not both.");
+        }
+        ConfigKey parsed = parseConfigKey(key);
+        if (value != null && value.indexOf('\0') >= 0)
+        {
+            throw new IllegalArgumentException("Config value must not contain a NUL character.");
+        }
+
+        Repository repository = getRepository(projectName);
+        ReentrantLock lock = getRepositoryLock(repository);
+        lock.lock();
+        StoredConfig config = null;
+        try
+        {
+            config = repository.getConfig();
+            config.load();
+            List<String> localBefore = localValues(config, parsed);
+            boolean changed = false;
+            if (value != null)
+            {
+                config.setString(parsed.section(), parsed.subsection(), parsed.name(), value);
+                changed = !localValues(config, parsed).equals(localBefore);
+                if (changed)
+                {
+                    config.save();
+                }
+            }
+            else if (unset)
+            {
+                config.unset(parsed.section(), parsed.subsection(), parsed.name());
+                changed = !localValues(config, parsed).equals(localBefore);
+                if (changed)
+                {
+                    config.save();
+                }
+            }
+
+            String[] effective = config.getStringList(parsed.section(), parsed.subsection(), parsed.name());
+            List<String> values = configValues(effective);
+            List<String> local = localValues(config, parsed);
+            return GitConfigResponse.of(key, values.isEmpty() ? null : values.get(values.size() - 1), values,
+                    local.isEmpty() ? null : local.get(local.size() - 1), changed);
+        }
+        catch (IOException | ConfigInvalidException | IllegalArgumentException e)
+        {
+            restoreConfig(config);
+            return configFailure(repository, key, e);
+        }
+        catch (RuntimeException e)
+        {
+            Throwable cause = e.getCause();
+            if (!(cause instanceof IOException || cause instanceof ConfigInvalidException))
+            {
+                throw e;
+            }
+            restoreConfig(config);
+            return configFailure(repository, key, cause);
+        }
+        finally
+        {
+            lock.unlock();
+        }
+    }
+
+    private static GitConfigResponse configFailure(Repository repository, String key, Throwable error)
+    {
+        return GitConfigResponse.failed(key, Diagnostic.fatal(DiagnosticCode.INTERNAL_ERROR,
+                "Could not access the Git configuration of repository " + repository.getDirectory() + ": "
+                        + error.getMessage()));
+    }
+
+    private void restoreConfig(StoredConfig config)
+    {
+        if (config == null)
+        {
+            return;
+        }
+        try
+        {
+            config.clear();
+            config.load();
+        }
+        catch (IOException | ConfigInvalidException e)
+        {
+            logger.warn("Could not reload the Git configuration after a failed write: " + e.getMessage());
+        }
+    }
+
+    private static List<String> localValues(StoredConfig config, ConfigKey key)
+    {
+        String[] effective = config.getStringList(key.section(), key.subsection(), key.name());
+        Config base = config.getBaseConfig();
+        int inherited = base == null ? 0 : base.getStringList(key.section(), key.subsection(), key.name()).length;
+        List<String> local = new ArrayList<>();
+        for (int i = inherited; i < effective.length; i++)
+        {
+            String value = effective[i];
+            local.add(value == null ? "" : value);
+        }
+        return local;
+    }
+
+    private static List<String> configValues(String[] values)
+    {
+        List<String> list = new ArrayList<>();
+        if (values != null)
+        {
+            for (String value : values)
+            {
+                list.add(value == null ? "" : value);
+            }
+        }
+        return list;
+    }
+
+    private static ConfigKey parseConfigKey(String key)
+    {
+        if (key == null || key.isBlank())
+        {
+            throw new IllegalArgumentException("Config key must not be blank.");
+        }
+        int firstDot = key.indexOf('.');
+        int lastDot = key.lastIndexOf('.');
+        if (firstDot <= 0 || lastDot == key.length() - 1)
+        {
+            throw new IllegalArgumentException("Malformed config key '" + key
+                    + "': expected section[.subsection].name.");
+        }
+        String section = key.substring(0, firstDot);
+        String name = key.substring(lastDot + 1);
+        String subsection = firstDot == lastDot ? null : key.substring(firstDot + 1, lastDot);
+        if (!isConfigSection(section) || !isConfigVariable(name) || hasControlCharacter(subsection))
+        {
+            throw new IllegalArgumentException("Malformed config key '" + key
+                    + "': expected section[.subsection].name.");
+        }
+        return new ConfigKey(section, subsection, name);
+    }
+
+    private static boolean isConfigSection(String section)
+    {
+        for (int i = 0; i < section.length(); i++)
+        {
+            if (!isConfigKeyCharacter(section.charAt(i)))
+            {
+                return false;
+            }
+        }
+        return !section.isEmpty();
+    }
+
+    private static boolean isConfigVariable(String name)
+    {
+        if (name.isEmpty() || !isAsciiLetter(name.charAt(0)))
+        {
+            return false;
+        }
+        for (int i = 1; i < name.length(); i++)
+        {
+            if (!isConfigKeyCharacter(name.charAt(i)))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean isConfigKeyCharacter(char c)
+    {
+        return isAsciiLetter(c) || (c >= '0' && c <= '9') || c == '-';
+    }
+
+    private static boolean isAsciiLetter(char c)
+    {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+    }
+
+    private static boolean hasControlCharacter(String value)
+    {
+        if (value == null)
+        {
+            return false;
+        }
+        for (int i = 0; i < value.length(); i++)
+        {
+            if (value.charAt(i) < 0x20 || value.charAt(i) == 0x7f)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private record ConfigKey(String section, String subsection, String name)
+    {
     }
 
     // -------------------------------------------------------------------------
