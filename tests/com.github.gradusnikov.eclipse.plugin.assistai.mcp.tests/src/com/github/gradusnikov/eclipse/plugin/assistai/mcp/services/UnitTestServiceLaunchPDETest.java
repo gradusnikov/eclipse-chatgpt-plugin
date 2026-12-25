@@ -77,10 +77,7 @@ public class UnitTestServiceLaunchPDETest
     public void beforeEach() throws Exception
     {
         project = ResourcesPlugin.getWorkspace().getRoot().getProject( PROJECT );
-        if ( project.exists() )
-        {
-            project.delete( true, true, monitor );
-        }
+        deleteFixtureProject();
         IProjectDescription description = project.getWorkspace().newProjectDescription( PROJECT );
         description.setNatureIds( new String[] { JavaCore.NATURE_ID } );
         project.create( description, monitor );
@@ -167,9 +164,58 @@ public class UnitTestServiceLaunchPDETest
     @AfterEach
     public void afterEach() throws Exception
     {
-        if ( project != null && project.exists() )
+        deleteFixtureProject();
+    }
+
+    /**
+     * A launch started by the service can still hold the fixture project when the test
+     * ends; Windows refuses to delete a directory whose JVM still has files open there.
+     * Launches of the fixture project are terminated first, then the delete is retried
+     * briefly so a launch that is still shutting down cannot fail the teardown.
+     */
+    private void deleteFixtureProject() throws Exception
+    {
+        for ( ILaunch launch : DebugPlugin.getDefault().getLaunchManager().getLaunches() )
         {
-            project.delete( true, true, monitor );
+            if ( launch.isTerminated() )
+            {
+                continue;
+            }
+            ILaunchConfiguration configuration = launch.getLaunchConfiguration();
+            if ( configuration == null || !PROJECT.equals(
+                    configuration.getAttribute( IJavaLaunchConfigurationConstants.ATTR_PROJECT_NAME, "" ) ) )
+            {
+                continue;
+            }
+            launch.terminate();
+            for ( int wait = 0; wait < 40 && !launch.isTerminated(); wait++ )
+            {
+                Thread.sleep( 50 );
+            }
+        }
+        if ( project == null )
+        {
+            return;
+        }
+        CoreException lastFailure = null;
+        for ( int attempt = 1; attempt <= 20 && project.exists(); attempt++ )
+        {
+            try
+            {
+                project.delete( true, true, monitor );
+            }
+            catch ( CoreException e )
+            {
+                lastFailure = e;
+            }
+            if ( project.exists() && attempt < 20 )
+            {
+                Thread.sleep( 250 );
+            }
+        }
+        if ( project.exists() && lastFailure != null )
+        {
+            throw lastFailure;
         }
     }
 
