@@ -50,6 +50,21 @@ public record ModelApiDescriptor(
                 );
     };
 
+    /** @return this descriptor with another API key */
+    public ModelApiDescriptor withApiKey( String newApiKey )
+    {
+        return new ModelApiDescriptor( uid, apiType, apiUrl, newApiKey, connectionTimeoutSeconds, requestTimeoutSeconds,
+                modelName, temperature, vision, functionCalling, toolResponseFormat );
+    }
+
+    /** Leaves the API key out, so that logging a descriptor cannot reveal it. */
+    @Override
+    public String toString()
+    {
+        return "ModelApiDescriptor[uid=" + uid + ", apiType=" + apiType + ", apiUrl=" + apiUrl + ", modelName=" + modelName
+                + ", apiKey=" + ( apiKey == null || apiKey.isBlank() ? "none" : "***" ) + "]";
+    }
+
     /** Returns the connection timeout as a Duration, defaulting to 10s if unset (0). */
     public Duration connectionTimeout()
     {

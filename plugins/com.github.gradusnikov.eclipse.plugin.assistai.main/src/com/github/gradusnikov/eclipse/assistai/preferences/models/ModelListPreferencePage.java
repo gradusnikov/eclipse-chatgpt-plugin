@@ -453,6 +453,12 @@ public class ModelListPreferencePage extends PreferencePage implements IWorkbenc
         setDetailsEditable( true );
     }
 
+    public void showSaveError( String message )
+    {
+        MessageDialog.openError( getShell(), "Unable to Save the Model",
+                "The API key could not be saved in Eclipse secure storage, so the model was not saved.\n\n" + message );
+    }
+
     public void clearModelDetails()
     {
         uiSync.asyncExec( () -> {

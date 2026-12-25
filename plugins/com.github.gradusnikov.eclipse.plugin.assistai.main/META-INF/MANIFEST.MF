@@ -8,6 +8,7 @@ Bundle-Activator: com.github.gradusnikov.eclipse.assistai.chat.ChatPlugin
 Require-Bundle: com.github.gradusnikov.eclipse.plugin.assistai.mcp,
  org.eclipse.e4.ui.services,
  org.eclipse.core.runtime,
+ org.eclipse.equinox.security,
  org.eclipse.ui,
  org.eclipse.jface.text,
  org.eclipse.ui.workbench.texteditor,

@@ -44,6 +44,9 @@
             class="com.github.gradusnikov.eclipse.assistai.preferences.PreferenceInitializer">
       </initializer>
    </extension>
+   <extension point="org.eclipse.ui.startup">
+      <startup class="com.github.gradusnikov.eclipse.assistai.chat.ChatStartup"/>
+   </extension>
    <!-- 
    AI Code Completion is available via Alt+/ hotkey only.
    We intentionally don't register with javaCompletionProposalComputer to avoid
