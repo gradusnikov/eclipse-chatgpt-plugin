@@ -13,6 +13,7 @@ import com.github.gradusnikov.eclipse.assistai.mcp.results.GitApplyCommitsRespon
 import com.github.gradusnikov.eclipse.assistai.mcp.results.GitBranchResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.GitCheckoutResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.GitCommitResponse;
+import com.github.gradusnikov.eclipse.assistai.mcp.results.GitConfigResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.GitDeleteBranchResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.GitDiffResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.GitDiscardResponse;
@@ -475,5 +476,29 @@ public class EclipseGitMcpServer
             @ToolParam(name = "force", type = "boolean", description = "If true, overwrites the remote branch even when it has commits the local one does not. Default: false", required = false) String force)
     {
         return gitService.push(projectName, remote, branch, flag(setUpstream), flag(force));
+    }
+
+    // -------------------------------------------------------------------------
+    // Configuration
+    // -------------------------------------------------------------------------
+
+    @Tool(name = "gitConfig", description = "Reads or writes one key of the Git repository's configuration. Without value and unset the key is read: "
+            + "value is the effective value Git uses here (local overrides user/global overrides system), the last when the key is multi-valued and null "
+            + "when unset, values lists every effective value in order (e.g. remote.origin.fetch), and localValue is what the repository's own config says, "
+            + "null when not set locally. When value is given the key is set in the repository's local config only; with unset='true' (and value absent) it "
+            + "is removed from the local config only - user/global and system settings are never modified; value and unset='true' together are rejected. A value "
+            + "supplied through a file included with include.path cannot be removed from the local config file by unset, which then reports changed=false. The "
+            + "response reflects the state after a write and changed says whether the local config actually differed (setting the same value again is "
+            + "changed=false). Only the requested key is returned - never the whole config, because values can carry credentials (remote.origin.url, "
+            + "http.extraHeader). key uses Git's section[.subsection].name form (e.g. user.email, core.autocrlf, remote.origin.url); a malformed key fails "
+            + "with IllegalArgumentException.", type = "object",
+            outputType = GitConfigResponse.class)
+    public GitConfigResponse gitConfig(
+            @ToolParam(name = "projectName", description = "The Eclipse project name", required = true) String projectName,
+            @ToolParam(name = "key", description = "The config key in section[.subsection].name form (e.g. 'user.email', 'core.autocrlf', 'remote.origin.url')", required = true) String key,
+            @ToolParam(name = "value", description = "When given, sets the key to this value in the repository's local config. Omit to read", required = false) String value,
+            @ToolParam(name = "unset", type = "boolean", description = "If true (with value absent), removes the key from the repository's local config. Default: false", required = false) String unset)
+    {
+        return gitService.gitConfig(projectName, key, value, flag(unset));
     }
 }

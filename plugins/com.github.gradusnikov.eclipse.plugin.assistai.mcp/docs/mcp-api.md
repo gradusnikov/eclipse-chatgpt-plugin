@@ -53,7 +53,7 @@ a `status` a caller can branch on, and `diagnostics` carrying a coded
 | [duck-duck-search](#duck-duck-search) | 1 |
 | [eclipse-coder](#eclipse-coder) | 24 |
 | [eclipse-context](#eclipse-context) | 7 |
-| [eclipse-git](#eclipse-git) | 30 |
+| [eclipse-git](#eclipse-git) | 31 |
 | [eclipse-ide](#eclipse-ide) | 50 |
 | [eclipse-pde](#eclipse-pde) | 6 |
 | [eclipse-runner](#eclipse-runner) | 21 |
@@ -529,6 +529,19 @@ Commits the currently staged changes with the given message. With all='true' eve
 | `all` | boolean |  | If true, stages all tracked modifications and deletions before committing. Default: false |
 
 **Returns** [`GitCommitResponse`](#gitcommitresponse)
+
+### `gitConfig`
+
+Reads or writes one key of the Git repository's configuration. Without value and unset the key is read: value is the effective value Git uses here (local overrides user/global overrides system), the last when the key is multi-valued and null when unset, values lists every effective value in order (e.g. remote.origin.fetch), and localValue is what the repository's own config says, null when not set locally. When value is given the key is set in the repository's local config only; with unset='true' (and value absent) it is removed from the local config only - user/global and system settings are never modified; value and unset='true' together are rejected. A value supplied through a file included with include.path cannot be removed from the local config file by unset, which then reports changed=false. The response reflects the state after a write and changed says whether the local config actually differed (setting the same value again is changed=false). Only the requested key is returned - never the whole config, because values can carry credentials (remote.origin.url, http.extraHeader). key uses Git's section[.subsection].name form (e.g. user.email, core.autocrlf, remote.origin.url); a malformed key fails with IllegalArgumentException.
+
+| Parameter | Type | | Description |
+|---|---|---|---|
+| `projectName` | string | \* | The Eclipse project name |
+| `key` | string | \* | The config key in section[.subsection].name form (e.g. 'user.email', 'core.autocrlf', 'remote.origin.url') |
+| `value` | string |  | When given, sets the key to this value in the repository's local config. Omit to read |
+| `unset` | boolean |  | If true (with value absent), removes the key from the repository's local config. Default: false |
+
+**Returns** [`GitConfigResponse`](#gitconfigresponse)
 
 ### `gitCreateBranch`
 
@@ -2148,6 +2161,17 @@ Reads the content of the given web page and returns it as markdown, together wit
 | `branch` | `String` |
 | `commit` | [`GitLogResponseGitCommit`](#gitlogresponsegitcommit) |
 | `summaryText` | `String` |
+
+### `GitConfigResponse`
+
+| Field | Type |
+|---|---|
+| `key` | `String` |
+| `value` | `String` |
+| `values` | `String`[] |
+| `localValue` | `String` |
+| `changed` | `boolean` |
+| `diagnostics` | [`Diagnostic`](#diagnostic)[] |
 
 ### `GitDeleteBranchResponse`
 
