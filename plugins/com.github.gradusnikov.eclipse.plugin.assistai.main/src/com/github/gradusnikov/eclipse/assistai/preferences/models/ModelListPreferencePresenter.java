@@ -45,7 +45,16 @@ public class ModelListPreferencePresenter
     
     public void saveModel( int selectedIndex, ModelApiDescriptor updatedModelStub )    
     {
-        repository.save( selectedIndex, updatedModelStub );
+        try
+        {
+            repository.save( selectedIndex, updatedModelStub );
+        }
+        catch ( IllegalStateException e )
+        {
+            // The form keeps what the user typed.
+            view.showSaveError( e.getMessage() );
+            return;
+        }
     	view.showModels( repository.listModelApiDescriptors() );
         view.clearModelDetails();
     }

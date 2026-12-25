@@ -496,6 +496,10 @@ Features:
 
 Configure models in *Window > Preferences > Assist AI > Models*.
 
+API keys are kept encrypted, with a master key in Eclipse secure storage, and not in the preferences. All your workspaces share them, in `.eclipse/com.github.gradusnikov.eclipse.assistai` in your home folder: a key belongs to a model entry and the server in its URL. Keys saved in the preferences by earlier versions are moved there at the next start; if workspaces have different keys for the same entry and server, the first one moved is kept.
+
+To remove a key, clear the API Key field of the model and apply. Removing the model or restoring the defaults leaves the key, because other workspaces may use it.
+
 
 ## Screenshots
 
