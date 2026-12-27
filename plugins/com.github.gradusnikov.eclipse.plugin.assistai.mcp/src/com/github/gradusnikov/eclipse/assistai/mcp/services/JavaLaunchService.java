@@ -1,5 +1,7 @@
 package com.github.gradusnikov.eclipse.assistai.mcp.services;
 
+import java.nio.file.InvalidPathException;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -110,7 +112,24 @@ public class JavaLaunchService
     public LaunchResponse runJavaApplication(String projectName, String mainClass,
                                      String programArgs, String vmArgs, int timeout)
     {
-        return launchJavaApplication(projectName, mainClass, programArgs, vmArgs,
+        return runJavaApplication(projectName, mainClass, programArgs, vmArgs, null, timeout);
+    }
+
+    /**
+     * Launches a Java application in run mode, optionally in a folder inside the project.
+     *
+     * @param projectName The name of the project containing the main class
+     * @param mainClass The fully qualified name of the main class
+     * @param programArgs Optional program arguments
+     * @param vmArgs Optional VM arguments
+     * @param workingDirectory Optional folder relative to the project to run in; null or blank leaves it unset
+     * @param timeout Timeout in seconds to wait for the process to finish (0 = don't wait)
+     */
+    public LaunchResponse runJavaApplication(String projectName, String mainClass,
+                                     String programArgs, String vmArgs, String workingDirectory,
+                                     int timeout)
+    {
+        return launchJavaApplication(projectName, mainClass, programArgs, vmArgs, workingDirectory,
                 ILaunchManager.RUN_MODE, timeout);
     }
 
@@ -126,7 +145,24 @@ public class JavaLaunchService
     public LaunchResponse debugJavaApplication(String projectName, String mainClass,
                                        String programArgs, String vmArgs, int timeout)
     {
-        return launchJavaApplication(projectName, mainClass, programArgs, vmArgs,
+        return debugJavaApplication(projectName, mainClass, programArgs, vmArgs, null, timeout);
+    }
+
+    /**
+     * Launches a Java application in debug mode, optionally in a folder inside the project.
+     *
+     * @param projectName The name of the project containing the main class
+     * @param mainClass The fully qualified name of the main class
+     * @param programArgs Optional program arguments
+     * @param vmArgs Optional VM arguments
+     * @param workingDirectory Optional folder relative to the project to run in; null or blank leaves it unset
+     * @param timeout Timeout in seconds to wait for the process to finish (0 = don't wait)
+     */
+    public LaunchResponse debugJavaApplication(String projectName, String mainClass,
+                                       String programArgs, String vmArgs, String workingDirectory,
+                                       int timeout)
+    {
+        return launchJavaApplication(projectName, mainClass, programArgs, vmArgs, workingDirectory,
                 ILaunchManager.DEBUG_MODE, timeout);
     }
 
@@ -134,7 +170,7 @@ public class JavaLaunchService
      * Core launch method for both run and debug modes.
      */
     private LaunchResponse launchJavaApplication(String projectName, String mainClass,
-                                         String programArgs, String vmArgs,
+                                         String programArgs, String vmArgs, String workingDirectory,
                                          String mode, int timeout)
     {
         Objects.requireNonNull(projectName, "Project name cannot be null");
@@ -175,6 +211,41 @@ public class JavaLaunchService
                                 "Project '" + projectName + "' resolves no type named '" + mainClass + "'." ) );
             }
 
+            // Validate the optional working directory before any launch is created
+            String workingDirectoryValue = null;
+            if (workingDirectory != null && !workingDirectory.isBlank())
+            {
+                String relative = projectRelativeDirectory(workingDirectory);
+                if (relative == null)
+                {
+                    return LaunchResponse.failedToStart( null, modeLabel, projectName, mainClass,
+                            Diagnostic.fatal( DiagnosticCode.VALIDATION_ERROR,
+                                    "workingDirectory must be a folder relative to project '" + projectName
+                                            + "': " + workingDirectory ) );
+                }
+                if (!relative.isEmpty())
+                {
+                    IResource folder = project.findMember(relative);
+                    if (folder == null || !folder.exists())
+                    {
+                        return LaunchResponse.failedToStart( null, modeLabel, projectName, mainClass,
+                                Diagnostic.fatal( DiagnosticCode.RESOURCE_NOT_FOUND,
+                                        "workingDirectory '" + workingDirectory
+                                                + "' does not exist in project '" + projectName + "'." ) );
+                    }
+                    if (folder.getType() != IResource.FOLDER)
+                    {
+                        return LaunchResponse.failedToStart( null, modeLabel, projectName, mainClass,
+                                Diagnostic.fatal( DiagnosticCode.VALIDATION_ERROR,
+                                        "workingDirectory '" + workingDirectory
+                                                + "' is not a folder in project '" + projectName + "'." ) );
+                    }
+                }
+                workingDirectoryValue = relative.isEmpty()
+                        ? "${workspace_loc:/" + projectName + "}"
+                        : "${workspace_loc:/" + projectName + "/" + relative + "}";
+            }
+
             // Create launch configuration
             ILaunchManager launchManager = DebugPlugin.getDefault().getLaunchManager();
             ILaunchConfigurationType type = launchManager.getLaunchConfigurationType(
@@ -198,6 +269,11 @@ public class JavaLaunchService
             {
                 workingCopy.setAttribute(IJavaLaunchConfigurationConstants.ATTR_VM_ARGUMENTS,
                         vmArgs);
+            }
+            if (workingDirectoryValue != null)
+            {
+                workingCopy.setAttribute(IJavaLaunchConfigurationConstants.ATTR_WORKING_DIRECTORY,
+                        workingDirectoryValue);
             }
 
             // Launch the in-memory working copy directly. We deliberately do NOT
@@ -493,6 +569,31 @@ public class JavaLaunchService
     private String modeLabel( String mode )
     {
         return ILaunchManager.DEBUG_MODE.equals( mode ) ? "debug" : "run";
+    }
+
+    /**
+     * Normalizes a working directory relative to the project, or null when it is absolute,
+     * drive-qualified or escapes the project. An empty result names the project root itself.
+     */
+    private static String projectRelativeDirectory( String workingDirectory )
+    {
+        String inputPath = workingDirectory.trim().replace( '\\', '/' );
+        try
+        {
+            Path normalizedPath = Path.of( inputPath ).normalize();
+            String normalized = normalizedPath.toString().replace( '\\', '/' );
+            if ( inputPath.isBlank() || normalizedPath.isAbsolute() || normalizedPath.getRoot() != null
+                    || normalized.equals( ".." ) || normalized.startsWith( "../" )
+                    || inputPath.matches( "^[A-Za-z]:.*" ) )
+            {
+                return null;
+            }
+            return normalized;
+        }
+        catch ( InvalidPathException e )
+        {
+            return null;
+        }
     }
 
     /**
