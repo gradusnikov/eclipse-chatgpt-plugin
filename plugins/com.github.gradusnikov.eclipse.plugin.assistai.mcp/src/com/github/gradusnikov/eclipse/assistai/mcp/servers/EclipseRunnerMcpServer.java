@@ -39,6 +39,7 @@ public class EclipseRunnerMcpServer
     @Tool(name = "runJavaApplication", longExecution = true,
           description = "Launches a Java application in run mode. Specify the project and fully qualified main class. "
               + "If timeout > 0, waits for the process to finish; if timeout = 0, launches in background and returns immediately. "
+              + "workingDirectory sets the folder the program runs in, relative to the project ('.' is the project root); omit it to set no working directory. "
               + "exitCode is the one fact that says whether the program worked and is a field of its own, null when the process is still running or the VM reported none - never a sentinel. "
               + "timedOut says the wait ran out rather than the program finishing. stdout and stderr are separate, each with its own truncated flag and pre-truncation totalChars.",
           type = "object", outputType = LaunchResponse.class)
@@ -47,25 +48,28 @@ public class EclipseRunnerMcpServer
             @ToolParam(name = "mainClass", description = "The fully qualified name of the main class (e.g., 'com.example.Main')") String mainClass,
             @ToolParam(name = "programArgs", description = "Optional program arguments passed to the main method", required = false) String programArgs,
             @ToolParam(name = "vmArgs", description = "Optional JVM arguments (e.g., '-Xmx512m -Dfoo=bar')", required = false) String vmArgs,
+            @ToolParam(name = "workingDirectory", description = "Optional working directory for the launched program, a folder relative to the named project ('.' is the project root). Omit to set no working directory (the default)", required = false) String workingDirectory,
             @ToolParam(name = "timeout", type = "integer", description = "Timeout in seconds to wait for completion. Use 0 to launch in background without waiting. Default: 30", required = false) String timeout)
     {
         int timeoutSeconds = Optional.ofNullable(timeout).map(Integer::parseInt).orElse(30);
-        return javaLaunchService.runJavaApplication(projectName, mainClass, programArgs, vmArgs, timeoutSeconds);
+        return javaLaunchService.runJavaApplication(projectName, mainClass, programArgs, vmArgs, workingDirectory, timeoutSeconds);
     }
 
     @Tool(name = "debugJavaApplication", longExecution = true,
           description = "Launches a Java application in debug mode. The application will stop at breakpoints. Use toggleBreakpoint to set breakpoints before launching. "
-              + "Same result shape as runJavaApplication: status, exitCode (null when still running), timedOut, and separate stdout/stderr with truncation counts.",
+              + "Same result shape as runJavaApplication: status, exitCode (null when still running), timedOut, and separate stdout/stderr with truncation counts. "
+              + "workingDirectory sets the folder the program runs in, relative to the project ('.' is the project root); omit it to set no working directory.",
           type = "object", outputType = LaunchResponse.class)
     public LaunchResponse debugJavaApplication(
             @ToolParam(name = "projectName", description = "The name of the project containing the main class") String projectName,
             @ToolParam(name = "mainClass", description = "The fully qualified name of the main class (e.g., 'com.example.Main')") String mainClass,
             @ToolParam(name = "programArgs", description = "Optional program arguments passed to the main method", required = false) String programArgs,
             @ToolParam(name = "vmArgs", description = "Optional JVM arguments (e.g., '-Xmx512m -Dfoo=bar')", required = false) String vmArgs,
+            @ToolParam(name = "workingDirectory", description = "Optional working directory for the launched program, a folder relative to the named project ('.' is the project root). Omit to set no working directory (the default)", required = false) String workingDirectory,
             @ToolParam(name = "timeout", type = "integer", description = "Timeout in seconds to wait for completion. Use 0 to launch in background without waiting. Default: 0", required = false) String timeout)
     {
         int timeoutSeconds = Optional.ofNullable(timeout).map(Integer::parseInt).orElse(0);
-        return javaLaunchService.debugJavaApplication(projectName, mainClass, programArgs, vmArgs, timeoutSeconds);
+        return javaLaunchService.debugJavaApplication(projectName, mainClass, programArgs, vmArgs, workingDirectory, timeoutSeconds);
     }
 
     @Tool(name = "stopApplication",
