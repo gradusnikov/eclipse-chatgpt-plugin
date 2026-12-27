@@ -23,6 +23,7 @@ import com.github.gradusnikov.eclipse.assistai.mcp.results.MavenProjectListRespo
 import com.github.gradusnikov.eclipse.assistai.mcp.results.MethodMetricsResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.MethodSearchResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.MethodSourceResponse;
+import com.github.gradusnikov.eclipse.assistai.mcp.results.OpenFileResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.OpenProjectResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.PackageSummaryResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.ProjectLayoutResponse;
@@ -460,6 +461,26 @@ public class EclipseIntegrationsMcpServer
     public ResourceReadResult getEditorSelection()
     {
         return editorService.readEditorSelection();
+    }
+
+    @Tool( name = "openFile", description = "Shows a project file in an editor, optionally at a 1-based line and column, and returns no content. "
+            + "The MCP editor preferences decide what happens: ONLY_IF_ALREADY_OPEN never opens an editor, KEEP_AT_MOST_N counts the editors this tool opens "
+            + "against its limit, and bring-to-front says whether the shown editor is activated. "
+            + "status is OPENED (an editor was opened for the file), ALREADY_OPEN (an editor already showed it; the requested position is still revealed), "
+            + "NOT_OPENED (no editor shows the file and the policy did not open one; visible is false) or FAILED, whose diagnostics say why. "
+            + "visible says whether an editor shows the file now; lineNumber and column are echoed, null when not supplied.",
+            type = "object", outputType = OpenFileResponse.class )
+    public OpenFileResponse openFile(
+            @ToolParam( name = "projectName", description = "The exact Eclipse project name (use listProjects to find it)", required = true )
+            String projectName,
+            @ToolParam( name = "filePath", description = "The path to the file relative to the project root. Do not include project name!", required = true )
+            String filePath,
+            @ToolParam( name = "lineNumber", type = "integer", description = "Optional 1-based line to reveal; omit to leave the position alone", required = false )
+            String lineNumber,
+            @ToolParam( name = "column", type = "integer", description = "Optional 1-based column on lineNumber to place the caret at (default: 1). Requires lineNumber", required = false )
+            String column )
+    {
+        return editorService.openFile( projectName, filePath, parseOptionalInt( lineNumber ), parseOptionalInt( column ) );
     }
 
     @Tool( name = "getConsoleOutput", description = "Retrieves the recent output of Eclipse console(s). A console is read from its end, so returnedRange says which lines came back "

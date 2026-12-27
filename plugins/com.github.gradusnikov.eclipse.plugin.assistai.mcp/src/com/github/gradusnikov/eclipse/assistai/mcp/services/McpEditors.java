@@ -26,18 +26,20 @@ import org.eclipse.ui.part.FileEditorInput;
 import org.eclipse.ui.texteditor.ITextEditor;
 
 /**
- * Shows the file an MCP tool changed, in the way the editor preferences ask for.
+ * Shows a file on an MCP tool's behalf - after an edit, or when
+ * {@code EditorService.openFile} shows it - in the way the editor preferences ask for.
  * <p>
- * An edit is on disk before this runs, so the editor only shows the change. Under
+ * After an edit the edit is on disk before this runs, so the editor only shows the
+ * change; {@code openFile} shows a file without editing it. Under
  * {@link McpEditorPolicy#KEEP_AT_MOST_N} this marks the editors it opened itself, and
  * closes the oldest of them once there are more than the limit. It never closes an
- * editor the user had open before the edit, nor one the user changed (dirty) or pinned:
+ * editor the user had open before this call, nor one the user changed (dirty) or pinned:
  * such an editor is handed back to the user and loses its mark.
  * <p>
- * The mark is the time of MCP's last edit, kept in the persisted state of the editor's
- * part in the workbench model. Eclipse saves that state with the editors it restores
- * at the next start, so the limit still applies to them after a restart; and it goes
- * away with the part when the editor is closed, whoever closes it.
+ * The mark is the time of MCP's last show or edit of the editor, kept in the persisted
+ * state of the editor's part in the workbench model. Eclipse saves that state with the
+ * editors it restores at the next start, so the limit still applies to them after a
+ * restart; and it goes away with the part when the editor is closed, whoever closes it.
  * <p>
  * Every method runs on the UI thread, inside the caller's {@code syncExec}.
  */
@@ -45,7 +47,7 @@ public class McpEditors
 {
     private static final McpEditors SHARED = new McpEditors( McpEditorSettings::fromPreferences );
 
-    /** The persisted-state key of the mark: the time of MCP's last edit, in milliseconds. */
+    /** The persisted-state key of the mark: the time of MCP's last show or edit of the editor, in milliseconds. */
     static final String MARK = "com.github.gradusnikov.eclipse.assistai.mcpEditorEditedAt";
 
     /** An editor this class opened, the page it lives on, and the time of its mark. */
@@ -57,7 +59,7 @@ public class McpEditors
      * What showing a file did.
      *
      * @param editor  the editor showing the file, or null when none does
-     * @param wasOpen whether that editor was already open before this edit
+     * @param wasOpen whether that editor was already open before this call
      */
     public record Shown( IEditorPart editor, boolean wasOpen )
     {
@@ -107,11 +109,12 @@ public class McpEditors
     }
 
     /**
-     * Shows an edited file and reveals a line in it, once. Opens an editor only when the
-     * policy allows it, activates it only when bring-to-front is on, and applies the limit
-     * on the editors MCP opened.
+     * Shows a file on MCP's behalf and reveals a line in it, once. Called after an edit
+     * and by {@code EditorService.openFile}, it opens an editor only when the policy
+     * allows it, activates it only when bring-to-front is on, and applies the limit on
+     * the editors MCP opened.
      *
-     * @param file the file that changed
+     * @param file the file to show, edited or not
      * @param line the 1-based line to reveal; 0 or less reveals nothing
      * @return the editor showing the file, if any
      * @throws PartInitException when an editor cannot be opened
@@ -280,7 +283,7 @@ public class McpEditors
         {
             return false;
         }
-        // A new editor gets its mark; one edited again gets a newer one, so it becomes
+        // A new editor gets its mark; one shown again gets a newer one, so it becomes
         // the newest. An editor the user had open stays theirs.
         if ( !wasOpen || markOf( reference.get() ) != null )
         {

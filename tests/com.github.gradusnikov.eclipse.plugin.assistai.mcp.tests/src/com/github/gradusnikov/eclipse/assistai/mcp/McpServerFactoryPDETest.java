@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import com.github.gradusnikov.eclipse.assistai.mcp.operations.OperationRegistry;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.Diagnostic;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.DiagnosticCode;
+import com.github.gradusnikov.eclipse.assistai.mcp.results.OpenFileResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.OperationStatusResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.TestNGLaunchConfigurationResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.servers.EclipseRunnerMcpServer;
@@ -201,6 +202,24 @@ public class McpServerFactoryPDETest
         assertTrue( McpServerFactory.reportsFailure( Map.of( "diagnostics",
                 List.of( Map.of( "code", DiagnosticCode.COVERAGE_UNAVAILABLE.name() ),
                         Map.of( "code", DiagnosticCode.PROJECT_NOT_FOUND.name() ) ) ) ) );
+    }
+
+    @Test
+    public void anOpenFileFailureIsAnErrorAndItsAnswersAreNot()
+    {
+        OpenFileResponse failed = OpenFileResponse.failed( "P", "src/A.java", 2, 3,
+                Diagnostic.fatal( DiagnosticCode.EDITOR_OPEN_FAILED, "The file could not be shown in an editor." ) );
+        assertTrue( McpServerFactory.reportsFailure( McpJson.toMap( failed ) ), failed.toString() );
+        for ( OpenFileResponse.Status status : List.of( OpenFileResponse.Status.OPENED,
+                OpenFileResponse.Status.ALREADY_OPEN, OpenFileResponse.Status.NOT_OPENED ) )
+        {
+            OpenFileResponse answer = OpenFileResponse.of( status, "P", "src/A.java", 2, 3,
+                    status != OpenFileResponse.Status.NOT_OPENED );
+            assertFalse( McpServerFactory.reportsFailure( McpJson.toMap( answer ) ), answer.toString() );
+        }
+        assertTrue( DiagnosticCode.EDITOR_OPEN_FAILED.failsCall() );
+        assertFalse( DiagnosticCode.EDITOR_REVEAL_FAILED.failsCall(),
+                "the edit applied before the reveal failed, so that code stays a warning" );
     }
 
     @Test

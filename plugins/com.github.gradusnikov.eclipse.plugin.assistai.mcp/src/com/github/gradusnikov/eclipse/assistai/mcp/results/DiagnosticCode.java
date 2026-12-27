@@ -66,6 +66,12 @@ public enum DiagnosticCode
     /** The edit applied, but the editor could not be brought to it. */
     EDITOR_REVEAL_FAILED,
 
+    /**
+     * The file could not be shown in an editor. Unlike {@link #EDITOR_REVEAL_FAILED},
+     * a warning on an edit that was already applied, the show itself failed.
+     */
+    EDITOR_OPEN_FAILED,
+
     /** The content was written, but the formatter would not run over it. */
     FORMATTER_FAILED,
 

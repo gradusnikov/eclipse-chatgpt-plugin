@@ -54,7 +54,7 @@ a `status` a caller can branch on, and `diagnostics` carrying a coded
 | [eclipse-coder](#eclipse-coder) | 24 |
 | [eclipse-context](#eclipse-context) | 7 |
 | [eclipse-git](#eclipse-git) | 31 |
-| [eclipse-ide](#eclipse-ide) | 50 |
+| [eclipse-ide](#eclipse-ide) | 51 |
 | [eclipse-pde](#eclipse-pde) | 6 |
 | [eclipse-runner](#eclipse-runner) | 21 |
 | [eclipse-tcpip-monitor](#eclipse-tcpip-monitor) | 14 |
@@ -1289,6 +1289,19 @@ Lists the workspace projects. Each entry reports the projectName every other too
 Lists the JUnit runs in the history of Eclipse's JUnit view, newest first, whoever started them: the user, this tool or another client. Each has a runId for getTestRunResults, its name, project, status, start time and counts. The view keeps only the newest runs (10 by default); whether they survive an Eclipse restart depends on the Eclipse version. TestNG runs are not among them.
 
 **Returns** [`TestRunListResponse`](#testrunlistresponse)
+
+### `openFile`
+
+Shows a project file in an editor, optionally at a 1-based line and column, and returns no content. The MCP editor preferences decide what happens: ONLY_IF_ALREADY_OPEN never opens an editor, KEEP_AT_MOST_N counts the editors this tool opens against its limit, and bring-to-front says whether the shown editor is activated. status is OPENED (an editor was opened for the file), ALREADY_OPEN (an editor already showed it; the requested position is still revealed), NOT_OPENED (no editor shows the file and the policy did not open one; visible is false) or FAILED, whose diagnostics say why. visible says whether an editor shows the file now; lineNumber and column are echoed, null when not supplied.
+
+| Parameter | Type | | Description |
+|---|---|---|---|
+| `projectName` | string | \* | The exact Eclipse project name (use listProjects to find it) |
+| `filePath` | string | \* | The path to the file relative to the project root. Do not include project name! |
+| `lineNumber` | integer |  | Optional 1-based line to reveal; omit to leave the position alone |
+| `column` | integer |  | Optional 1-based column on lineNumber to place the caret at (default: 1). Requires lineNumber |
+
+**Returns** [`OpenFileResponse`](#openfileresponse)
 
 ### `openProject`
 
@@ -2778,6 +2791,18 @@ Reads the content of the given web page and returns it as markdown, together wit
 | `runs` | [`TestRunListResponseTestRun`](#testrunlistresponsetestrun)[] |
 | `summaryText` | `String` |
 
+### `OpenFileResponse`
+
+| Field | Type |
+|---|---|
+| `status` | [`OpenFileResponseStatus`](#openfileresponsestatus) |
+| `projectName` | `String` |
+| `filePath` | `String` |
+| `lineNumber` | `Integer` |
+| `column` | `Integer` |
+| `visible` | `boolean` |
+| `diagnostics` | [`Diagnostic`](#diagnostic)[] |
+
 ### `OpenProjectResponse`
 
 | Field | Type |
@@ -3746,6 +3771,10 @@ Reads the content of the given web page and returns it as markdown, together wit
 | `summary` | [`TestRunResponseTestSummary`](#testrunresponsetestsummary) |
 | `plannedTests` | `int` |
 
+### `OpenFileResponseStatus`
+
+`OPENED` \| `ALREADY_OPEN` \| `NOT_OPENED` \| `FAILED`
+
 ### `OpenProjectResponseStatus`
 
 `IMPORTED` \| `OPENED` \| `ALREADY_OPEN` \| `FAILED`
@@ -4001,7 +4030,7 @@ Reads the content of the given web page and returns it as markdown, together wit
 
 ### `DiagnosticCode`
 
-`RESOURCE_NOT_FOUND` \| `RESOURCE_NOT_ACCESSIBLE` \| `RESOURCE_ALREADY_EXISTS` \| `READ_ONLY_RESOURCE` \| `INVALID_RANGE` \| `VERSION_CONFLICT` \| `RESOURCE_VERSION_EXPIRED` \| `RESOURCE_OUT_OF_SYNC` \| `HISTORY_UNAVAILABLE` \| `TEXT_NOT_FOUND` \| `AMBIGUOUS_MATCH` \| `OVERLAPPING_EDITS` \| `INVALID_JAVA_EDIT` \| `REFACTORING_PRECONDITION_FAILED` \| `EDITOR_REVEAL_FAILED` \| `FORMATTER_FAILED` \| `PATCH_APPLY_FAILED` \| `MERGE_CONFLICT` \| `CHECKOUT_CONFLICT` \| `BRANCH_NOT_MERGED` \| `REVISION_NOT_FOUND` \| `WRONG_REPOSITORY_STATE` \| `UNCOMMITTED_CHANGES` \| `PUSH_REJECTED` \| `REMOTE_OPERATION_FAILED` \| `PROJECT_NOT_FOUND` \| `TEST_CLASS_NOT_FOUND` \| `TEST_PACKAGE_NOT_FOUND` \| `PDE_LAUNCH_TYPE_MISSING` \| `MAVEN_LAUNCH_TYPE_MISSING` \| `TESTNG_LAUNCH_TYPE_MISSING` \| `LAUNCH_CONFIGURATION_NOT_FOUND` \| `WORKSPACE_LOCKED` \| `OPERATION_TIMED_OUT` \| `DEPENDENCY_RESOLUTION_FAILED` \| `LAUNCH_FAILED` \| `TEST_RESULTS_NOT_REPORTED` \| `COVERAGE_UNAVAILABLE` \| `TEST_TARGET_INCOMPLETE` \| `TCPIP_MONITOR_UNAVAILABLE` \| `MONITOR_START_FAILED` \| `VALIDATION_ERROR` \| `INTERNAL_ERROR`
+`RESOURCE_NOT_FOUND` \| `RESOURCE_NOT_ACCESSIBLE` \| `RESOURCE_ALREADY_EXISTS` \| `READ_ONLY_RESOURCE` \| `INVALID_RANGE` \| `VERSION_CONFLICT` \| `RESOURCE_VERSION_EXPIRED` \| `RESOURCE_OUT_OF_SYNC` \| `HISTORY_UNAVAILABLE` \| `TEXT_NOT_FOUND` \| `AMBIGUOUS_MATCH` \| `OVERLAPPING_EDITS` \| `INVALID_JAVA_EDIT` \| `REFACTORING_PRECONDITION_FAILED` \| `EDITOR_REVEAL_FAILED` \| `EDITOR_OPEN_FAILED` \| `FORMATTER_FAILED` \| `PATCH_APPLY_FAILED` \| `MERGE_CONFLICT` \| `CHECKOUT_CONFLICT` \| `BRANCH_NOT_MERGED` \| `REVISION_NOT_FOUND` \| `WRONG_REPOSITORY_STATE` \| `UNCOMMITTED_CHANGES` \| `PUSH_REJECTED` \| `REMOTE_OPERATION_FAILED` \| `PROJECT_NOT_FOUND` \| `TEST_CLASS_NOT_FOUND` \| `TEST_PACKAGE_NOT_FOUND` \| `PDE_LAUNCH_TYPE_MISSING` \| `MAVEN_LAUNCH_TYPE_MISSING` \| `TESTNG_LAUNCH_TYPE_MISSING` \| `LAUNCH_CONFIGURATION_NOT_FOUND` \| `WORKSPACE_LOCKED` \| `OPERATION_TIMED_OUT` \| `DEPENDENCY_RESOLUTION_FAILED` \| `LAUNCH_FAILED` \| `TEST_RESULTS_NOT_REPORTED` \| `COVERAGE_UNAVAILABLE` \| `TEST_TARGET_INCOMPLETE` \| `TCPIP_MONITOR_UNAVAILABLE` \| `MONITOR_START_FAILED` \| `VALIDATION_ERROR` \| `INTERNAL_ERROR`
 
 ### `ResourceDescriptorResourceType`
 
