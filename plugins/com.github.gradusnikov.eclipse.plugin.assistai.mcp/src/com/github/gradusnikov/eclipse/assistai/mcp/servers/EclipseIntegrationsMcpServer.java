@@ -12,6 +12,10 @@ import com.github.gradusnikov.eclipse.assistai.mcp.results.ClassOutlineResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.CompilationProblemsResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.ConsoleOutputResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.DeadCodeResponse;
+import com.github.gradusnikov.eclipse.assistai.mcp.results.ErrorLogClearResponse;
+import com.github.gradusnikov.eclipse.assistai.mcp.results.ErrorLogMarkResponse;
+import com.github.gradusnikov.eclipse.assistai.mcp.results.ErrorLogResponse;
+import com.github.gradusnikov.eclipse.assistai.mcp.results.ErrorLogStatusResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.FileListResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.ImportSuggestionsResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.JarExportResponse;
@@ -51,6 +55,7 @@ import com.github.gradusnikov.eclipse.assistai.mcp.services.CodeEditingService;
 import com.github.gradusnikov.eclipse.assistai.mcp.services.CodeMetricsService;
 import com.github.gradusnikov.eclipse.assistai.mcp.services.ConsoleService;
 import com.github.gradusnikov.eclipse.assistai.mcp.services.EditorService;
+import com.github.gradusnikov.eclipse.assistai.mcp.services.ErrorLogService;
 import com.github.gradusnikov.eclipse.assistai.mcp.services.JarExportService;
 import com.github.gradusnikov.eclipse.assistai.mcp.services.MarkdownService;
 import com.github.gradusnikov.eclipse.assistai.mcp.services.JavaDocService;
@@ -94,6 +99,9 @@ public class EclipseIntegrationsMcpServer
 
     @Inject
     private ConsoleService      consoleService;
+
+    @Inject
+    private ErrorLogService     errorLogService;
 
     @Inject
     private CodeEditingService  codeEditingService;
@@ -499,6 +507,57 @@ public class EclipseIntegrationsMcpServer
         boolean allConsoles = Optional.ofNullable( includeAllConsoles ).map( Boolean::parseBoolean ).orElse( false );
         return consoleService.getConsoleOutput( consoleName,
                 Optional.ofNullable( maxLines ).map( Integer::parseInt ).orElse( null ), allConsoles );
+    }
+
+    @Tool( name = "getErrorLog", description = "Reads entries from the Eclipse Error Log (the workspace log file), oldest first. Each entry reports time, severity, plugin (the bundle id), "
+            + "message and, unless includeStack=false, its stack. A SUBENTRY record (a child of a MultiStatus entry) is reported as an entry of its own with its own bundle, severity and code, dated by its line or its nearest enclosing entry. "
+            + "The log header's numeric severities map 1=INFO, 2=WARNING, 4=ERROR and 8=CANCEL; any other number is UNKNOWN. "
+            + "severity filters on ERROR, WARNING or INFO (case-insensitive); CANCEL and UNKNOWN entries appear only without a filter. "
+            + "maxEntries selects the newest matching entries (default: 50, capped at 500); totalEntries is everything in the file and matchedEntries is everything "
+            + "that passed the filter and mark before maxEntries cut the list, so a truncated listing still says how much there is. "
+            + "sinceMark=true returns only entries written after the last markErrorLog call; with no mark yet every entry is returned. "
+            + "A mark is discarded on every read of the log (getErrorLog or getErrorLogStatus) when the file is smaller than the marked size or holds fewer entries than the marked count; getErrorLog then starts from the beginning, so a later regrow is not skipped. "
+            + "The result's sinceMark says whether a mark was applied. Each stack is capped at 4000 characters and stackTruncated says when it was cut. "
+            + "A missing or empty log file is an empty result, not an error.",
+            type = "object", outputType = ErrorLogResponse.class )
+    public ErrorLogResponse getErrorLog(
+            @ToolParam( name = "maxEntries", type = "integer", description = "Maximum number of entries to return: the newest matching entries are selected and listed oldest first (default: 50, capped at 500)", required = false )
+            String maxEntries,
+            @ToolParam( name = "severity", description = "Filter by severity: 'ERROR', 'WARNING' or 'INFO' (case-insensitive). Omit for all severities", required = false )
+            String severity,
+            @ToolParam( name = "includeStack", type = "boolean", description = "Whether to include each entry's stack trace (default: true)", required = false )
+            String includeStack,
+            @ToolParam( name = "sinceMark", type = "boolean", description = "If true, return only entries written after the last markErrorLog call (default: false). With no mark set, all entries are returned", required = false )
+            String sinceMark )
+    {
+        return errorLogService.getErrorLog( maxEntries, severity, includeStack, sinceMark );
+    }
+
+    @Tool( name = "markErrorLog", description = "Marks the current end of the Eclipse Error Log in memory: the entry count, file size and time when the log was at that position. "
+            + "A later getErrorLog(sinceMark=true) returns only the entries written after it; clearErrorLog discards the mark as well. "
+            + "The mark lives for this Eclipse session and is replaced by each markErrorLog call.",
+            type = "object", outputType = ErrorLogMarkResponse.class )
+    public ErrorLogMarkResponse markErrorLog()
+    {
+        return errorLogService.markErrorLog();
+    }
+
+    @Tool( name = "getErrorLogStatus", description = "Reports the Eclipse Error Log's absolute file path, size in bytes, entry count and the current markErrorLog position "
+            + "(currentMark is null when no mark is set). A missing log file reports zero size and zero entries rather than an error.",
+            type = "object", outputType = ErrorLogStatusResponse.class )
+    public ErrorLogStatusResponse getErrorLogStatus()
+    {
+        return errorLogService.getErrorLogStatus();
+    }
+
+    @Tool( name = "clearErrorLog", confirm = "Clear the Eclipse Error Log? Its entries cannot be recovered.",
+            description = "Empties the Eclipse Error Log file (truncates it to zero bytes) and clears the in-memory markErrorLog position. "
+            + "Destructive: cleared entries cannot be recovered. clearedEntries is how many entries the log held before it was emptied; "
+            + "cleared is false when the log file is missing or already empty, which is not an error. markCleared says whether a mark was discarded.",
+            type = "object", outputType = ErrorLogClearResponse.class )
+    public ErrorLogClearResponse clearErrorLog()
+    {
+        return errorLogService.clearErrorLog();
     }
 
 
