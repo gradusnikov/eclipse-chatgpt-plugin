@@ -54,7 +54,7 @@ a `status` a caller can branch on, and `diagnostics` carrying a coded
 | [eclipse-coder](#eclipse-coder) | 24 |
 | [eclipse-context](#eclipse-context) | 7 |
 | [eclipse-git](#eclipse-git) | 31 |
-| [eclipse-ide](#eclipse-ide) | 51 |
+| [eclipse-ide](#eclipse-ide) | 55 |
 | [eclipse-pde](#eclipse-pde) | 6 |
 | [eclipse-runner](#eclipse-runner) | 21 |
 | [eclipse-tcpip-monitor](#eclipse-tcpip-monitor) | 14 |
@@ -874,6 +874,14 @@ Cleans projects and builds them again, like Project > Clean with 'Build immediat
 
 **Returns** [`WorkspaceBuildResponse`](#workspacebuildresponse)
 
+### `clearErrorLog` *(confirm)*
+
+Empties the Eclipse Error Log file (truncates it to zero bytes) and clears the in-memory markErrorLog position. Destructive: cleared entries cannot be recovered. clearedEntries is how many entries the log held before it was emptied; cleared is false when the log file is missing or already empty, which is not an error. markCleared says whether a mark was discarded.
+
+**Confirmation** "Clear the Eclipse Error Log? Its entries cannot be recovered."
+
+**Returns** [`ErrorLogClearResponse`](#errorlogclearresponse)
+
 ### `closeProject`
 
 Closes a project without removing it from the workspace: its files stay on disk and openProject reopens it. status is CLOSED, ALREADY_CLOSED (it was already closed, which is an answer and not a failure) or FAILED, whose diagnostics name the reason - PROJECT_NOT_FOUND for a name no project has. location is where the project's content lives on disk.
@@ -1084,6 +1092,25 @@ Gets the effective POM for a Maven project.
 
 **Returns** `String`
 
+### `getErrorLog`
+
+Reads entries from the Eclipse Error Log (the workspace log file), oldest first. Each entry reports time, severity, plugin (the bundle id), message and, unless includeStack=false, its stack. A SUBENTRY record (a child of a MultiStatus entry) is reported as an entry of its own with its own bundle, severity and code, dated by its line or its nearest enclosing entry. The log header's numeric severities map 1=INFO, 2=WARNING, 4=ERROR and 8=CANCEL; any other number is UNKNOWN. severity filters on ERROR, WARNING or INFO (case-insensitive); CANCEL and UNKNOWN entries appear only without a filter. maxEntries selects the newest matching entries (default: 50, capped at 500); totalEntries is everything in the file and matchedEntries is everything that passed the filter and mark before maxEntries cut the list, so a truncated listing still says how much there is. sinceMark=true returns only entries written after the last markErrorLog call; with no mark yet every entry is returned. A mark is discarded on every read of the log (getErrorLog or getErrorLogStatus) when the file is smaller than the marked size or holds fewer entries than the marked count; getErrorLog then starts from the beginning, so a later regrow is not skipped. The result's sinceMark says whether a mark was applied. Each stack is capped at 4000 characters and stackTruncated says when it was cut. A missing or empty log file is an empty result, not an error.
+
+| Parameter | Type | | Description |
+|---|---|---|---|
+| `maxEntries` | integer |  | Maximum number of entries to return: the newest matching entries are selected and listed oldest first (default: 50, capped at 500) |
+| `severity` | string |  | Filter by severity: 'ERROR', 'WARNING' or 'INFO' (case-insensitive). Omit for all severities |
+| `includeStack` | boolean |  | Whether to include each entry's stack trace (default: true) |
+| `sinceMark` | boolean |  | If true, return only entries written after the last markErrorLog call (default: false). With no mark set, all entries are returned |
+
+**Returns** [`ErrorLogResponse`](#errorlogresponse)
+
+### `getErrorLogStatus`
+
+Reports the Eclipse Error Log's absolute file path, size in bytes, entry count and the current markErrorLog position (currentMark is null when no mark is set). A missing log file reports zero size and zero entries rather than an error.
+
+**Returns** [`ErrorLogStatusResponse`](#errorlogstatusresponse)
+
 ### `getFilteredSource`
 
 Returns one class's source with the import block and the bodies of the methods you did not ask for left out. The content is exact - no line-number prefixes and no '// ... collapsed' comments - and every omission is a range in omittedRanges, so a caller that wants one back reads it with readProjectResource(projectName, filePath, startLine, endLine). status is PARTIAL whenever anything was omitted. Works for library classes too - from attached source or a decompilation, with origin saying which - so a large library class can be read with only the methods of interest expanded instead of whole through getSource.
@@ -1289,6 +1316,12 @@ Lists the workspace projects. Each entry reports the projectName every other too
 Lists the JUnit runs in the history of Eclipse's JUnit view, newest first, whoever started them: the user, this tool or another client. Each has a runId for getTestRunResults, its name, project, status, start time and counts. The view keeps only the newest runs (10 by default); whether they survive an Eclipse restart depends on the Eclipse version. TestNG runs are not among them.
 
 **Returns** [`TestRunListResponse`](#testrunlistresponse)
+
+### `markErrorLog`
+
+Marks the current end of the Eclipse Error Log in memory: the entry count, file size and time when the log was at that position. A later getErrorLog(sinceMark=true) returns only the entries written after it; clearErrorLog discards the mark as well. The mark lives for this Eclipse session and is replaced by each markErrorLog call.
+
+**Returns** [`ErrorLogMarkResponse`](#errorlogmarkresponse)
 
 ### `openFile`
 
@@ -2447,6 +2480,16 @@ Reads the content of the given web page and returns it as markdown, together wit
 | `diagnostics` | [`Diagnostic`](#diagnostic)[] |
 | `summaryText` | `String` |
 
+### `ErrorLogClearResponse`
+
+| Field | Type |
+|---|---|
+| `logFilePath` | `String` |
+| `cleared` | `boolean` |
+| `clearedEntries` | `int` |
+| `markCleared` | `boolean` |
+| `diagnostics` | [`Diagnostic`](#diagnostic)[] |
+
 ### `ProjectLifecycleResponse`
 
 | Field | Type |
@@ -2606,6 +2649,27 @@ Reads the content of the given web page and returns it as markdown, together wit
 | `status` | [`ConsoleOutputResponseStatus`](#consoleoutputresponsestatus) |
 | `totalConsoles` | `int` |
 | `consoles` | [`ConsoleOutputResponseConsoleOutput`](#consoleoutputresponseconsoleoutput)[] |
+| `diagnostics` | [`Diagnostic`](#diagnostic)[] |
+
+### `ErrorLogResponse`
+
+| Field | Type |
+|---|---|
+| `entries` | [`ErrorLogResponseEntry`](#errorlogresponseentry)[] |
+| `totalEntries` | `int` |
+| `matchedEntries` | `int` |
+| `truncated` | `boolean` |
+| `sinceMark` | `boolean` |
+| `diagnostics` | [`Diagnostic`](#diagnostic)[] |
+
+### `ErrorLogStatusResponse`
+
+| Field | Type |
+|---|---|
+| `logFilePath` | `String` |
+| `sizeBytes` | `long` |
+| `entryCount` | `int` |
+| `currentMark` | [`ErrorLogMark`](#errorlogmark) |
 | `diagnostics` | [`Diagnostic`](#diagnostic)[] |
 
 ### `ImportSuggestionsResponse`
@@ -2792,6 +2856,13 @@ Reads the content of the given web page and returns it as markdown, together wit
 | `totalRuns` | `int` |
 | `runs` | [`TestRunListResponseTestRun`](#testrunlistresponsetestrun)[] |
 | `summaryText` | `String` |
+
+### `ErrorLogMarkResponse`
+
+| Field | Type |
+|---|---|
+| `mark` | [`ErrorLogMark`](#errorlogmark) |
+| `diagnostics` | [`Diagnostic`](#diagnostic)[] |
 
 ### `OpenFileResponse`
 
@@ -3539,6 +3610,27 @@ Reads the content of the given web page and returns it as markdown, together wit
 | `truncated` | `boolean` |
 | `text` | `String` |
 
+### `ErrorLogResponseEntry`
+
+| Field | Type |
+|---|---|
+| `time` | `String` |
+| `severity` | [`ErrorLogSeverity`](#errorlogseverity) |
+| `plugin` | `String` |
+| `code` | `int` |
+| `message` | `String` |
+| `stack` | `String` |
+| `stackTruncated` | `boolean` |
+
+### `ErrorLogMark`
+
+| Field | Type |
+|---|---|
+| `markedAt` | `String` |
+| `markedAtEpochMillis` | `long` |
+| `entryCount` | `int` |
+| `sizeBytes` | `long` |
+
 ### `ImportSuggestionsResponseStatus`
 
 `OK` \| `PROJECT_NOT_FOUND` \| `PROJECT_CLOSED` \| `FILE_NOT_FOUND` \| `FAILED`
@@ -4067,6 +4159,10 @@ Reads the content of the given web page and returns it as markdown, together wit
 | `contextSnippet` | `String` |
 | `contextLanguage` | `String` |
 | `quickFixes` | [`CompilationProblemsResponseQuickFixOption`](#compilationproblemsresponsequickfixoption)[] |
+
+### `ErrorLogSeverity`
+
+`ERROR` \| `WARNING` \| `INFO` \| `CANCEL` \| `UNKNOWN`
 
 ### `ProjectLayoutResponseNodeType`
 

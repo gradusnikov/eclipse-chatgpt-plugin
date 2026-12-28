@@ -44,11 +44,15 @@ public class ToolConfirmationsPDETest
                 {
                     assertTrue( parameters.contains( placeholder ), tool.name() + " confirms with unknown parameter {" + placeholder + "}" );
                 }
-                assertFalse( ConfirmationGate.placeholders( tool.confirm() ).isEmpty(), tool.name() + " asks without naming what it acts on" );
+                // A parameterless tool can name what it acts on only in the question itself.
+                if ( method.getParameterCount() > 0 )
+                {
+                    assertFalse( ConfirmationGate.placeholders( tool.confirm() ).isEmpty(), tool.name() + " asks without naming what it acts on" );
+                }
             }
         }
         assertEquals( new TreeSet<>( Set.of( "deleteFile", "gitDiscardChanges", "gitResetToRevision", "gitDeleteBranch", "gitDeleteTag",
                 "gitPush", "restoreFileVersion", "deleteMonitor", "deleteTestNGLaunchConfiguration",
-                "deleteProject", "deleteDirectory", "exportJar" ) ), confirmed );
+                "deleteProject", "deleteDirectory", "exportJar", "clearErrorLog" ) ), confirmed );
     }
 }
