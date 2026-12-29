@@ -4,10 +4,13 @@ package com.github.gradusnikov.eclipse.assistai.mcp.services;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.eclipse.core.resources.IFile;
@@ -29,6 +32,7 @@ import com.github.gradusnikov.eclipse.assistai.mcp.results.CompilationProblemsRe
 import com.github.gradusnikov.eclipse.assistai.mcp.results.Diagnostic;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.DiagnosticCode;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.ImportSuggestionsResponse;
+import com.github.gradusnikov.eclipse.assistai.mcp.results.ProblemMarkResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.QuickFixResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.ReferencesResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.TypeHierarchyResponse;
@@ -73,6 +77,8 @@ public class CodeAnalysisService
 {
     
     private final java.util.concurrent.ConcurrentHashMap<org.eclipse.core.runtime.IPath, Object> fileLocks = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private ProblemMark problemMark;
 
     @Inject
     ILog logger;
@@ -183,7 +189,7 @@ public class CodeAnalysisService
     /** Collects compilation problems from the workspace or a single project. */
     public CompilationProblemsResponse getCompilationErrors( String projectName, String severity, Integer maxResults )
     {
-        return getCompilationErrors( projectName, null, severity, maxResults );
+        return getCompilationErrors( projectName, null, severity, maxResults, false );
     }
 
     /**
@@ -200,6 +206,34 @@ public class CodeAnalysisService
      *            matched, so a truncated reply still answers "are there errors?"
      */
     public CompilationProblemsResponse getCompilationErrors( String projectName, String resourcePath, String severity, Integer maxResults )
+    {
+        return getCompilationErrors( projectName, resourcePath, severity, maxResults, false );
+    }
+
+    /**
+     * Collects compilation problems, optionally reporting only the ones the baseline
+     * {@link #markProblems()} took does not already cover.
+     * <p>
+     * With {@code sinceMark=true} and a baseline set, the scope, resource and severity
+     * filters apply first and the baseline then suppresses the problems it knows: a
+     * problem is identified by project, file path, severity, message and JDT problem id,
+     * with multiplicity, so a line that moved or a marker a build recreated stays known,
+     * while a second occurrence of a signature the baseline holds once is new. A problem
+     * known at the mark, fixed and later reintroduced is still known until a new
+     * {@code markProblems()} call. The counts, files and truncation describe the new
+     * problems only; {@code knownProblems} is how many were suppressed, counted before
+     * {@code maxResults}. With no baseline set, {@code sinceMark=true} reports everything
+     * and the response says {@code sinceMark=false}.
+     *
+     * @param resourcePath project-relative path of a folder or file to restrict the report
+     *            to; requires {@code projectName}
+     * @param severity {@code ERROR}, {@code WARNING}, {@code INFO} or {@code ALL} (default)
+     * @param maxResults how many new problems to list; the counts are of everything that
+     *            matched, so a truncated reply still answers "are there errors?"
+     * @param sinceMark true to report only problems not covered by the current baseline
+     */
+    public synchronized CompilationProblemsResponse getCompilationErrors( String projectName, String resourcePath,
+            String severity, Integer maxResults, boolean sinceMark )
     {
         String requestedSeverity = ( severity == null || severity.isBlank() ) ? "ALL" : severity.toUpperCase();
         int limit = ( maxResults == null || maxResults < 1 ) ? 50 : maxResults;
@@ -254,13 +288,127 @@ public class CodeAnalysisService
                         IResource.DEPTH_INFINITE );
             }
 
-            return describeProblems( scope, markers, severityFilter, limit );
+            Map<ProblemSignature, Integer> baseline = ( sinceMark && problemMark != null ) ? problemMark.counts() : null;
+            return describeProblems( scope, markers, severityFilter, limit, baseline );
         }
         catch ( CoreException e )
         {
             logger.error( e.getMessage(), e );
             throw new RuntimeException( "Error retrieving compilation problems: " + ExceptionUtils.getStackTrace( e ) );
         }
+    }
+
+    /**
+     * The identity of one problem: what makes it the same problem before and after an
+     * edit. The line number and the marker id are deliberately left out, because an
+     * edit shifts lines and a build recreates markers.
+     */
+    private record ProblemSignature(
+        String projectName,
+        String filePath,
+        int severity,
+        String message,
+        Integer problemId
+    )
+    {
+    }
+
+    /** A baseline of problem counts per signature, and when it was taken. */
+    private record ProblemMark(
+        String markedAt,
+        long markedAtEpochMillis,
+        Map<ProblemSignature, Integer> counts
+    )
+    {
+    }
+
+    /**
+     * Marks the current problem markers of the whole workspace as an in-memory baseline
+     * for this Eclipse session.
+     * <p>
+     * A problem is identified by its project, project-relative file path, severity,
+     * message and JDT problem id, with multiplicity: a signature the baseline holds once
+     * covers one occurrence, and a second occurrence of the same signature is new. A
+     * problem known at the mark, fixed and later reintroduced is still known, because its
+     * signature still matches; a new {@code markProblems()} call makes it new again. Each
+     * call replaces the previous baseline. Markers that cannot be read are left out of
+     * the baseline.
+     */
+    public synchronized ProblemMarkResponse markProblems()
+    {
+        try
+        {
+            IMarker[] markers = ResourcesPlugin.getWorkspace().getRoot().findMarkers( IMarker.PROBLEM, true,
+                    IResource.DEPTH_INFINITE );
+            Map<ProblemSignature, Integer> counts = new LinkedHashMap<>();
+            int total = 0;
+            int errors = 0;
+            int warnings = 0;
+            int infos = 0;
+            for ( IMarker marker : markers )
+            {
+                try
+                {
+                    Integer value = (Integer) marker.getAttribute( IMarker.SEVERITY );
+                    int severity = value == null ? -1 : value.intValue();
+                    counts.merge( signatureOf( marker, severity ), 1, Integer::sum );
+                    total++;
+                    if ( severity == IMarker.SEVERITY_ERROR )
+                    {
+                        errors++;
+                    }
+                    else if ( severity == IMarker.SEVERITY_WARNING )
+                    {
+                        warnings++;
+                    }
+                    else if ( severity == IMarker.SEVERITY_INFO )
+                    {
+                        infos++;
+                    }
+                }
+                catch ( CoreException | IllegalStateException e )
+                {
+                    // A marker deleted while the baseline was being taken cannot be part of it.
+                }
+            }
+            long now = System.currentTimeMillis();
+            problemMark = new ProblemMark( Instant.ofEpochMilli( now ).toString(), now, counts );
+            return new ProblemMarkResponse( problemMark.markedAt(), now, total, errors, warnings, infos );
+        }
+        catch ( CoreException e )
+        {
+            logger.error( e.getMessage(), e );
+            throw new RuntimeException( "Error marking compilation problems: " + ExceptionUtils.getStackTrace( e ) );
+        }
+    }
+
+    /**
+     * The signature a marker is known by: project, project-relative file path, severity,
+     * message and JDT problem id. A marker that cannot be read throws, and the caller
+     * counts it as skipped rather than failing the whole report.
+     */
+    private static ProblemSignature signatureOf( IMarker marker, int severity ) throws CoreException
+    {
+        IResource resource = marker.getResource();
+        String projectName = resource == null || resource.getProject() == null ? null : resource.getProject().getName();
+        String filePath = resource == null ? null : resource.getProjectRelativePath().toString();
+
+        String message = (String) marker.getAttribute( IMarker.MESSAGE );
+        if ( message == null )
+        {
+            message = "No message provided";
+        }
+
+        Integer problemId = null;
+        if ( IJavaModelMarker.JAVA_MODEL_PROBLEM_MARKER.equals( marker.getType() ) )
+        {
+            Object sourceId = marker.getAttribute( IJavaModelMarker.ID );
+            if ( sourceId instanceof Integer id )
+            {
+                problemId = id;
+            }
+        }
+        return new ProblemSignature( projectName, filePath, severity, message, problemId );
     }
 
     /**
@@ -272,7 +420,27 @@ public class CodeAnalysisService
      */
     CompilationProblemsResponse describeProblems( String scope, IMarker[] markers, int severityFilter, int limit )
     {
+        return describeProblems( scope, markers, severityFilter, limit, null );
+    }
+
+    /**
+     * Reports the markers that can be read, optionally keeping only the ones a problem
+     * baseline does not already cover.
+     * <p>
+     * The baseline is a multiset of signatures: a signature it holds N times covers N
+     * occurrences. When a signature occurs more often than the baseline holds, the excess
+     * occurrences are the new ones: the baseline covers the first N in location order
+     * (line number, then character offset) and the rest are reported. Position only picks
+     * which duplicate is shown as new - the signature itself has no line number, so a
+     * moved line is still the same problem.
+     */
+    CompilationProblemsResponse describeProblems( String scope, IMarker[] markers, int severityFilter, int limit,
+            Map<ProblemSignature, Integer> baseline )
+    {
         record Readable( IMarker marker, int severity )
+        {
+        }
+        record Occurrence( Readable readable, int lineNumber, int charStart )
         {
         }
 
@@ -299,11 +467,71 @@ public class CodeAnalysisService
         // build before it sees style warnings.
         matched.sort( ( first, second ) -> Integer.compare( second.severity(), first.severity() ) );
 
+        List<Readable> candidates = matched;
+        List<Readable> unreadable = new ArrayList<>();
+        int knownProblems = 0;
+        if ( baseline != null )
+        {
+            Map<ProblemSignature, List<Occurrence>> bySignature = new LinkedHashMap<>();
+            for ( Readable readable : matched )
+            {
+                try
+                {
+                    ProblemSignature signature = signatureOf( readable.marker(), readable.severity() );
+                    Integer lineNumber = (Integer) readable.marker().getAttribute( IMarker.LINE_NUMBER );
+                    Integer charStart = (Integer) readable.marker().getAttribute( IMarker.CHAR_START );
+                    bySignature.computeIfAbsent( signature, ignored -> new ArrayList<>() ).add( new Occurrence(
+                            readable, lineNumber == null ? -1 : lineNumber.intValue(),
+                            charStart == null ? -1 : charStart.intValue() ) );
+                }
+                catch ( CoreException | IllegalStateException e )
+                {
+                    unreadable.add( readable );
+                }
+            }
+            if ( !unreadable.isEmpty() )
+            {
+                matched.removeAll( unreadable );
+                skipped += unreadable.size();
+                unreadable.clear();
+            }
+
+            Set<Readable> known = new HashSet<>();
+            for ( Map.Entry<ProblemSignature, List<Occurrence>> entry : bySignature.entrySet() )
+            {
+                Integer baselineCount = baseline.get( entry.getKey() );
+                if ( baselineCount == null || baselineCount < 1 )
+                {
+                    continue;
+                }
+                List<Occurrence> occurrences = new ArrayList<>( entry.getValue() );
+                occurrences.sort( ( first, second ) ->
+                {
+                    int byLine = Integer.compare( first.lineNumber(), second.lineNumber() );
+                    return byLine != 0 ? byLine : Integer.compare( first.charStart(), second.charStart() );
+                } );
+                int covered = Math.min( baselineCount.intValue(), occurrences.size() );
+                for ( Occurrence occurrence : occurrences.subList( 0, covered ) )
+                {
+                    known.add( occurrence.readable() );
+                }
+                knownProblems += covered;
+            }
+
+            candidates = new ArrayList<>();
+            for ( Readable readable : matched )
+            {
+                if ( !known.contains( readable ) )
+                {
+                    candidates.add( readable );
+                }
+            }
+        }
+
         // Linked, so files keep the errors-first order the sort established.
         Map<IResource, List<CompilationProblemsResponse.Problem>> byResource = new LinkedHashMap<>();
-        List<Readable> unreadable = new ArrayList<>();
         int listed = 0;
-        for ( Readable readable : matched )
+        for ( Readable readable : candidates )
         {
             if ( listed == limit )
             {
@@ -320,7 +548,7 @@ public class CodeAnalysisService
                 unreadable.add( readable );
             }
         }
-        matched.removeAll( unreadable );
+        candidates.removeAll( unreadable );
         skipped += unreadable.size();
 
         List<CompilationProblemsResponse.FileProblems> files = new ArrayList<>();
@@ -333,18 +561,19 @@ public class CodeAnalysisService
                     entry.getValue() ) );
         }
 
-        int total = matched.size();
+        int total = candidates.size();
         boolean truncated = total > limit;
         String summary = ( truncated
                 ? "Showing " + limit + " of " + total + " problems found."
                 : "Found " + total + " problems." )
+                + ( knownProblems == 0 ? "" : " " + knownProblems + " pre-existing problem(s) were omitted." )
                 + ( skipped == 0 ? "" : " " + skipped + " marker(s) could not be read and are not counted." );
 
         return new CompilationProblemsResponse( scope, total,
-                (int) matched.stream().filter( readable -> readable.severity() == IMarker.SEVERITY_ERROR ).count(),
-                (int) matched.stream().filter( readable -> readable.severity() == IMarker.SEVERITY_WARNING ).count(),
-                (int) matched.stream().filter( readable -> readable.severity() == IMarker.SEVERITY_INFO ).count(),
-                files, truncated, skipped, summary );
+                (int) candidates.stream().filter( readable -> readable.severity() == IMarker.SEVERITY_ERROR ).count(),
+                (int) candidates.stream().filter( readable -> readable.severity() == IMarker.SEVERITY_WARNING ).count(),
+                (int) candidates.stream().filter( readable -> readable.severity() == IMarker.SEVERITY_INFO ).count(),
+                files, truncated, skipped, summary, baseline != null, knownProblems );
     }
 
     /** Converts one marker, resolving its context snippet and quick fixes. */

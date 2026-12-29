@@ -365,6 +365,7 @@ public class WorkspaceBuildService
         final String scope = projects == null ? "Scope: All Projects" : "Scope: Projects " + names( projects );
         return new CompilationProblemsResponse( scope, markers.length, errors, warnings, infos,
                 List.copyOf( files ), markers.length > limit, 0,
-                "Showing " + Math.min( limit, markers.length ) + " of " + markers.length + " post-build problems." );
+                "Showing " + Math.min( limit, markers.length ) + " of " + markers.length + " post-build problems.",
+                false, 0 );
     }
 }

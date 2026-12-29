@@ -54,7 +54,7 @@ a `status` a caller can branch on, and `diagnostics` carrying a coded
 | [eclipse-coder](#eclipse-coder) | 24 |
 | [eclipse-context](#eclipse-context) | 7 |
 | [eclipse-git](#eclipse-git) | 31 |
-| [eclipse-ide](#eclipse-ide) | 55 |
+| [eclipse-ide](#eclipse-ide) | 56 |
 | [eclipse-pde](#eclipse-pde) | 6 |
 | [eclipse-runner](#eclipse-runner) | 21 |
 | [eclipse-tcpip-monitor](#eclipse-tcpip-monitor) | 14 |
@@ -1047,7 +1047,7 @@ Returns the outline of a Java class: its declaration plus fields, method signatu
 
 ### `getCompilationErrors`
 
-Retrieves compilation errors and problems from the current workspace, a specific project, or one folder or file within it. Reads existing markers without refreshing or building; use buildWorkspace to compile saved changes first. Reports errorCount/warningCount for everything that matched, before any truncation, so 'are there errors?' is answerable even from a shortened listing. Each problem carries its markerId and quick-fix indices for executeQuickFix.
+Retrieves compilation errors and problems from the current workspace, a specific project, or one folder or file within it. Reads existing markers without refreshing or building; use buildWorkspace to compile saved changes first. Reports errorCount/warningCount for everything that matched, before any truncation, so 'are there errors?' is answerable even from a shortened listing. Each problem carries its markerId and quick-fix indices for executeQuickFix. sinceMark=true reports only problems not covered by the last markProblems baseline, identified by project, file path, severity, message and problem id with multiplicity: a line that moved or a marker a build recreated stays known, and a problem known at the mark, fixed and later reintroduced is still known until a new markProblems call. With no baseline, sinceMark=true reports everything and sinceMark is false. totalProblems, the severity counts, files and truncated then describe the new problems only, while knownProblems is how many pre-existing problems the baseline suppressed, counted before maxResults.
 
 | Parameter | Type | | Description |
 |---|---|---|---|
@@ -1055,6 +1055,7 @@ Retrieves compilation errors and problems from the current workspace, a specific
 | `resourcePath` | string |  | Project-relative path of a folder or file to restrict the report to, e.g. 'src/com/example' or 'src/com/example/Foo.java' (optional, requires projectName) |
 | `severity` | string |  | Filter by severity level: 'ERROR', 'WARNING', 'INFO' or 'ALL' (default) |
 | `maxResults` | integer |  | Maximum number of problems to return (default: 50) |
+| `sinceMark` | boolean |  | If true, report only problems not covered by the last markProblems baseline (default: false). With no baseline set, every problem is reported |
 
 **Returns** [`CompilationProblemsResponse`](#compilationproblemsresponse)
 
@@ -1322,6 +1323,12 @@ Lists the JUnit runs in the history of Eclipse's JUnit view, newest first, whoev
 Marks the current end of the Eclipse Error Log in memory: the entry count, file size and time when the log was at that position. A later getErrorLog(sinceMark=true) returns only the entries written after it; clearErrorLog discards the mark as well. The mark lives for this Eclipse session and is replaced by each markErrorLog call.
 
 **Returns** [`ErrorLogMarkResponse`](#errorlogmarkresponse)
+
+### `markProblems`
+
+Marks the current problem markers of the whole workspace in memory as a baseline for this Eclipse session: when the mark was taken and how many problems it holds of each severity. A later getCompilationErrors(sinceMark=true) reports only problems the baseline does not cover. A problem is identified by its project, file path, severity, message and JDT problem id, with multiplicity: a moved line or a marker a build recreated stays known, and a problem known at the mark, fixed and later reintroduced is still known until a new markProblems call. The mark is workspace-wide, lives for this Eclipse session and is replaced by each markProblems call.
+
+**Returns** [`ProblemMarkResponse`](#problemmarkresponse)
 
 ### `openFile`
 
@@ -2641,6 +2648,8 @@ Reads the content of the given web page and returns it as markdown, together wit
 | `truncated` | `boolean` |
 | `skippedMarkers` | `int` |
 | `summaryText` | `String` |
+| `sinceMark` | `boolean` |
+| `knownProblems` | `int` |
 
 ### `ConsoleOutputResponse`
 
@@ -2863,6 +2872,17 @@ Reads the content of the given web page and returns it as markdown, together wit
 |---|---|
 | `mark` | [`ErrorLogMark`](#errorlogmark) |
 | `diagnostics` | [`Diagnostic`](#diagnostic)[] |
+
+### `ProblemMarkResponse`
+
+| Field | Type |
+|---|---|
+| `markedAt` | `String` |
+| `markedAtEpochMillis` | `long` |
+| `totalProblems` | `int` |
+| `errorCount` | `int` |
+| `warningCount` | `int` |
+| `infoCount` | `int` |
 
 ### `OpenFileResponse`
 
