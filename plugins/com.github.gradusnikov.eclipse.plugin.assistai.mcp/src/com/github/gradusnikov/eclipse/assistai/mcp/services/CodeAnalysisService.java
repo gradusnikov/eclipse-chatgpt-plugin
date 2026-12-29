@@ -4,11 +4,14 @@ package com.github.gradusnikov.eclipse.assistai.mcp.services;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.InvalidPathException;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -23,6 +26,7 @@ import org.eclipse.core.runtime.ILog;
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.core.runtime.IStatus;
 import org.eclipse.core.runtime.NullProgressMonitor;
+import org.eclipse.core.runtime.OperationCanceledException;
 
 import com.github.gradusnikov.eclipse.assistai.mcp.operations.Operation;
 import com.github.gradusnikov.eclipse.assistai.mcp.operations.OperationContext;
@@ -32,6 +36,7 @@ import com.github.gradusnikov.eclipse.assistai.mcp.results.CompilationProblemsRe
 import com.github.gradusnikov.eclipse.assistai.mcp.results.Diagnostic;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.DiagnosticCode;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.ImportSuggestionsResponse;
+import com.github.gradusnikov.eclipse.assistai.mcp.results.LintFilesResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.ProblemMarkResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.QuickFixResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.ReferencesResponse;
@@ -39,6 +44,7 @@ import com.github.gradusnikov.eclipse.assistai.mcp.results.TypeHierarchyResponse
 import com.github.gradusnikov.eclipse.assistai.resources.SourceOrigin;
 import com.github.gradusnikov.eclipse.assistai.tools.Javadocs;
 import com.github.gradusnikov.eclipse.assistai.tools.LineOffsets;
+import com.github.gradusnikov.eclipse.assistai.tools.ResourceUtilities;
 import org.eclipse.e4.core.di.annotations.Creatable;
 import org.eclipse.jdt.core.Flags;
 import org.eclipse.jdt.core.IAnnotation;
@@ -49,12 +55,15 @@ import org.eclipse.jdt.core.IJavaModelMarker;
 import org.eclipse.jdt.core.IJavaProject;
 import org.eclipse.jdt.core.IMember;
 import org.eclipse.jdt.core.IMethod;
+import org.eclipse.jdt.core.IProblemRequestor;
 import org.eclipse.jdt.core.ISourceRange;
 import org.eclipse.jdt.core.IType;
 import org.eclipse.jdt.core.ITypeParameter;
 import org.eclipse.jdt.core.JavaCore;
 import org.eclipse.jdt.core.JavaModelException;
 import org.eclipse.jdt.core.Signature;
+import org.eclipse.jdt.core.WorkingCopyOwner;
+import org.eclipse.jdt.core.compiler.IProblem;
 import org.eclipse.jface.text.BadLocationException;
 import org.eclipse.jface.text.Document;
 import org.eclipse.jface.text.IDocument;
@@ -75,7 +84,15 @@ import jakarta.inject.Singleton;
 @Singleton
 public class CodeAnalysisService 
 {
-    
+    /** Problems listed per file by {@code lintFiles} when {@code maxProblemsPerFile} is omitted. */
+    public static final int DEFAULT_MAX_PROBLEMS_PER_FILE = 50;
+
+    /** Server cap on {@code lintFiles}'s {@code maxProblemsPerFile}; larger requests are clamped. */
+    public static final int MAX_PROBLEMS_PER_FILE = 500;
+
+    /** Whole-call deadline in seconds for {@code lintFiles} when {@code timeout} is omitted. */
+    public static final int DEFAULT_LINT_TIMEOUT_SECONDS = 30;
+
     private final java.util.concurrent.ConcurrentHashMap<org.eclipse.core.runtime.IPath, Object> fileLocks = new java.util.concurrent.ConcurrentHashMap<>();
 
     private ProblemMark problemMark;
@@ -379,6 +396,555 @@ public class CodeAnalysisService
         {
             logger.error( e.getMessage(), e );
             throw new RuntimeException( "Error marking compilation problems: " + ExceptionUtils.getStackTrace( e ) );
+        }
+    }
+
+    /**
+     * Compiles project-relative Java files in memory with JDT's reconciler and reports
+     * the problems the compiler finds on their saved content.
+     * <p>
+     * Nothing is built, no marker is written and nothing on disk is changed: each file
+     * gets a private working copy, its buffer is set to the saved file content (so an
+     * open editor's unsaved changes do not leak in), it is reconciled with problem
+     * detection forced, and the working copy is discarded. A file reports
+     * {@code analyzed=true} only when its reconcile finished before the call's deadline.
+     * Files the call did not reach, or whose compile was still running when the deadline
+     * passed, report {@code analyzed=false} and {@code timedOut=true}; cancelling the
+     * operation stops the JDT work and discards the working copies with no result
+     * returned. One missing, skipped or timed-out file does not hide the others'
+     * results. JDT's reconciler omits unused-import warnings from a file that has a
+     * mandatory error, and task markers (TODO, FIXME, XXX) are not compiler problems and
+     * are dropped.
+     * <p>
+     * {@code minSeverity} keeps problems at or above the named floor (default
+     * {@code WARNING}). Problems are listed per file sorted by line then column;
+     * {@code maxProblemsPerFile} (default 50, capped at 500) truncates the listing, while
+     * the totals count every problem that passed {@code minSeverity} before truncation.
+     *
+     * @param projectName exact name of an existing open project
+     * @param paths comma-separated project-relative paths of the Java files to lint
+     * @param minSeverity {@code ERROR}, {@code WARNING} (default) or {@code INFO}
+     * @param maxProblemsPerFile integer 1 to 500, default 50; larger values are capped
+     * @param timeout whole-call deadline in seconds, default 30; 0 times out before any
+     *            file is compiled
+     */
+    public LintFilesResponse lintFiles( String projectName, String paths, String minSeverity,
+            String maxProblemsPerFile, String timeout )
+    {
+        final CompilationProblemsResponse.Severity severityFloor;
+        final int maxProblems;
+        final int timeoutSeconds;
+        final List<String> requestedPaths;
+        try
+        {
+            if ( projectName == null || projectName.isBlank() )
+            {
+                throw new IllegalArgumentException( "projectName is required." );
+            }
+            requestedPaths = parseRequestedPaths( paths );
+            severityFloor = parseMinSeverity( minSeverity );
+            maxProblems = parseMaxProblemsPerFile( maxProblemsPerFile );
+            timeoutSeconds = parseTimeoutSeconds( timeout );
+        }
+        catch ( IllegalArgumentException e )
+        {
+            return LintFilesResponse.failed( projectName,
+                    Diagnostic.fatal( DiagnosticCode.VALIDATION_ERROR, e.getMessage() ) );
+        }
+
+        IProject project = ResourcesPlugin.getWorkspace().getRoot().getProject( projectName );
+        if ( !project.exists() )
+        {
+            return LintFilesResponse.failed( projectName,
+                    Diagnostic.fatal( DiagnosticCode.PROJECT_NOT_FOUND,
+                            "No project named '" + projectName + "' exists in the workspace." ) );
+        }
+        if ( !project.isOpen() )
+        {
+            return LintFilesResponse.failed( projectName,
+                    Diagnostic.fatal( DiagnosticCode.RESOURCE_NOT_ACCESSIBLE,
+                            "Project '" + projectName + "' is closed. Open it and try again." ) );
+        }
+
+        final boolean javaProject;
+        try
+        {
+            javaProject = project.hasNature( JavaCore.NATURE_ID );
+        }
+        catch ( CoreException e )
+        {
+            logger.error( e.getMessage(), e );
+            return LintFilesResponse.failed( projectName,
+                    Diagnostic.fatal( DiagnosticCode.INTERNAL_ERROR,
+                            "Could not inspect project '" + projectName + "': " + e.getMessage() ) );
+        }
+
+        long deadlineNanos = System.nanoTime() + timeoutSeconds * 1_000_000_000L;
+        IProgressMonitor cancellationSource = OperationContext.current()
+                .map( Operation::monitor )
+                .orElseGet( NullProgressMonitor::new );
+        LintMonitor monitor = new LintMonitor( cancellationSource, deadlineNanos );
+
+        List<LintFilesResponse.FileResult> results = new ArrayList<>();
+        int errorCount = 0;
+        int warningCount = 0;
+        int infoCount = 0;
+        for ( int index = 0; index < requestedPaths.size(); index++ )
+        {
+            if ( monitor.isCanceled() )
+            {
+                appendTimedOut( results, requestedPaths, index );
+                break;
+            }
+            String requestedPath = requestedPaths.get( index );
+            OperationContext.current().ifPresent( operation -> operation.setProgress( "Linting " + requestedPath ) );
+            FileLintOutcome outcome = lintFile( project, javaProject, requestedPath, severityFloor, maxProblems,
+                    monitor );
+            results.add( outcome.result() );
+            errorCount += outcome.errorCount();
+            warningCount += outcome.warningCount();
+            infoCount += outcome.infoCount();
+            if ( outcome.result().timedOut() )
+            {
+                appendTimedOut( results, requestedPaths, index + 1 );
+                break;
+            }
+        }
+        int totalProblems = errorCount + warningCount + infoCount;
+        return LintFilesResponse.of( projectName, results, totalProblems, errorCount, warningCount, infoCount );
+    }
+
+    private static List<String> parseRequestedPaths( String paths )
+    {
+        List<String> requested = new ArrayList<>();
+        if ( paths != null )
+        {
+            for ( String token : paths.split( "," ) )
+            {
+                String trimmed = token.trim();
+                if ( !trimmed.isEmpty() )
+                {
+                    requested.add( trimmed );
+                }
+            }
+        }
+        if ( requested.isEmpty() )
+        {
+            throw new IllegalArgumentException( "paths must name at least one project-relative Java file." );
+        }
+        return requested;
+    }
+
+    private static CompilationProblemsResponse.Severity parseMinSeverity( String value )
+    {
+        if ( value == null || value.isBlank() )
+        {
+            return CompilationProblemsResponse.Severity.WARNING;
+        }
+        return switch ( value.trim().toUpperCase( Locale.ROOT ) )
+        {
+            case "ERROR" -> CompilationProblemsResponse.Severity.ERROR;
+            case "WARNING" -> CompilationProblemsResponse.Severity.WARNING;
+            case "INFO" -> CompilationProblemsResponse.Severity.INFO;
+            default -> throw new IllegalArgumentException(
+                    "minSeverity must be ERROR, WARNING or INFO: '" + value + "'." );
+        };
+    }
+
+    private static int parseMaxProblemsPerFile( String value )
+    {
+        if ( value == null || value.isBlank() )
+        {
+            return DEFAULT_MAX_PROBLEMS_PER_FILE;
+        }
+        final int requested;
+        try
+        {
+            requested = Integer.parseInt( value.trim() );
+        }
+        catch ( NumberFormatException e )
+        {
+            throw new IllegalArgumentException( "maxProblemsPerFile must be an integer: '" + value + "'." );
+        }
+        if ( requested < 1 )
+        {
+            throw new IllegalArgumentException( "maxProblemsPerFile must be at least 1: '" + value + "'." );
+        }
+        return Math.min( requested, MAX_PROBLEMS_PER_FILE );
+    }
+
+    private static int parseTimeoutSeconds( String value )
+    {
+        if ( value == null || value.isBlank() )
+        {
+            return DEFAULT_LINT_TIMEOUT_SECONDS;
+        }
+        final int requested;
+        try
+        {
+            requested = Integer.parseInt( value.trim() );
+        }
+        catch ( NumberFormatException e )
+        {
+            throw new IllegalArgumentException( "timeout must be a whole number of seconds: '" + value + "'." );
+        }
+        if ( requested < 0 )
+        {
+            throw new IllegalArgumentException( "timeout must be zero or positive: '" + value + "'." );
+        }
+        return requested;
+    }
+
+    /**
+     * Normalizes a path relative to the project, or returns null when it is absolute,
+     * drive-qualified or escapes the project - the rules the editing tools apply.
+     */
+    private static String projectRelativePath( String filePath )
+    {
+        String inputPath = filePath.trim().replace( '\\', '/' );
+        try
+        {
+            Path normalizedPath = Path.of( inputPath ).normalize();
+            String normalized = normalizedPath.toString().replace( '\\', '/' );
+            if ( inputPath.isBlank() || normalizedPath.isAbsolute() || normalizedPath.getRoot() != null
+                    || normalized.isEmpty() || normalized.equals( ".." ) || normalized.startsWith( "../" )
+                    || inputPath.matches( "^[A-Za-z]:.*" ) )
+            {
+                return null;
+            }
+            return normalized;
+        }
+        catch ( InvalidPathException e )
+        {
+            return null;
+        }
+    }
+
+    private FileLintOutcome lintFile( IProject project, boolean javaProject, String requestedPath,
+            CompilationProblemsResponse.Severity severityFloor, int maxProblems, LintMonitor monitor )
+    {
+        String normalizedPath = projectRelativePath( requestedPath );
+        if ( normalizedPath == null )
+        {
+            return FileLintOutcome.skipped( requestedPath, LintFilesResponse.SkipReason.PATH_OUTSIDE_PROJECT );
+        }
+        IResource resource = project.findMember( normalizedPath );
+        if ( !(resource instanceof IFile file) || !file.exists() )
+        {
+            return FileLintOutcome.skipped( normalizedPath, LintFilesResponse.SkipReason.FILE_NOT_FOUND );
+        }
+        if ( !"java".equalsIgnoreCase( file.getFileExtension() ) )
+        {
+            return FileLintOutcome.skipped( normalizedPath, LintFilesResponse.SkipReason.NOT_JAVA_FILE );
+        }
+        if ( !javaProject )
+        {
+            return FileLintOutcome.skipped( normalizedPath, LintFilesResponse.SkipReason.NOT_IN_JAVA_PROJECT );
+        }
+
+        String savedSource;
+        try
+        {
+            savedSource = ResourceUtilities.readFileContent( file );
+        }
+        catch ( IOException | CoreException e )
+        {
+            logger.error( e.getMessage(), e );
+            return FileLintOutcome.skipped( normalizedPath, LintFilesResponse.SkipReason.UNREADABLE_FILE );
+        }
+
+        if ( !(JavaCore.create( file ) instanceof ICompilationUnit unit) || !unit.exists() )
+        {
+            return FileLintOutcome.skipped( normalizedPath, LintFilesResponse.SkipReason.UNREADABLE_FILE );
+        }
+
+        ProblemCollector collector = new ProblemCollector();
+        ProblemRequestorOwner owner = new ProblemRequestorOwner();
+        ICompilationUnit workingCopy = null;
+        try
+        {
+            workingCopy = openWorkingCopy( unit, owner, monitor );
+            // Arm the owner only after the working copy is open, so opening it does not
+            // run problem detection on the pre-reconcile buffer; reconcile compiles once.
+            owner.arm( collector );
+            // A private working copy opened while an editor shows the file can be seeded
+            // from the editor's buffer; the saved content is what the build compiles, so
+            // it is what this analysis compiles too.
+            workingCopy.getBuffer().setContents( savedSource );
+            workingCopy.reconcile( ICompilationUnit.NO_AST, ICompilationUnit.FORCE_PROBLEM_DETECTION, owner,
+                    monitor );
+            if ( monitor.isCanceled() )
+            {
+                // Cancellation during problem reporting can leave reconcile returning with
+                // a partial list; treat the file as unfinished.
+                return FileLintOutcome.timedOut( normalizedPath );
+            }
+        }
+        catch ( OperationCanceledException e )
+        {
+            return FileLintOutcome.timedOut( normalizedPath );
+        }
+        catch ( JavaModelException | RuntimeException e )
+        {
+            if ( monitor.isCanceled() )
+            {
+                return FileLintOutcome.timedOut( normalizedPath );
+            }
+            logger.error( e.getMessage(), e );
+            return FileLintOutcome.skipped( normalizedPath, LintFilesResponse.SkipReason.UNREADABLE_FILE );
+        }
+        finally
+        {
+            discardWorkingCopy( workingCopy );
+        }
+
+        return lintOutcome( normalizedPath, savedSource, collector.problems(), severityFloor, maxProblems );
+    }
+
+    /**
+     * Opens the private working copy, discarding the registered working copy when the
+     * open fails after registration: the fresh owner makes it unreachable otherwise.
+     */
+    ICompilationUnit openWorkingCopy( ICompilationUnit unit, ProblemRequestorOwner owner, IProgressMonitor monitor )
+            throws JavaModelException
+    {
+        ICompilationUnit workingCopy = null;
+        try
+        {
+            workingCopy = unit.getWorkingCopy( owner, monitor );
+            return workingCopy;
+        }
+        catch ( JavaModelException | RuntimeException e )
+        {
+            discardRegisteredWorkingCopy( unit, owner, workingCopy );
+            throw e;
+        }
+    }
+
+    private void discardRegisteredWorkingCopy( ICompilationUnit unit, WorkingCopyOwner owner,
+            ICompilationUnit returnedWorkingCopy )
+    {
+        if ( returnedWorkingCopy != null )
+        {
+            // The caller's finally discards a returned handle; a failed open leaves the
+            // registered working copy reachable only through its owner.
+            return;
+        }
+        try
+        {
+            discardWorkingCopy( unit.findWorkingCopy( owner ) );
+        }
+        catch ( RuntimeException e )
+        {
+            logger.error( e.getMessage(), e );
+        }
+    }
+
+    private void discardWorkingCopy( ICompilationUnit workingCopy )
+    {
+        if ( workingCopy == null )
+        {
+            return;
+        }
+        try
+        {
+            workingCopy.discardWorkingCopy();
+        }
+        catch ( JavaModelException e )
+        {
+            logger.error( e.getMessage(), e );
+        }
+    }
+
+    private static FileLintOutcome lintOutcome( String filePath, String savedSource, List<IProblem> problems,
+            CompilationProblemsResponse.Severity severityFloor, int maxProblems )
+    {
+        IDocument document = new Document( savedSource );
+        List<LintFilesResponse.Problem> filtered = new ArrayList<>();
+        int errorCount = 0;
+        int warningCount = 0;
+        int infoCount = 0;
+        for ( IProblem problem : problems )
+        {
+            CompilationProblemsResponse.Severity severity = severityOf( problem );
+            if ( severityRank( severity ) > severityRank( severityFloor ) )
+            {
+                continue;
+            }
+            int line = Math.max( problem.getSourceLineNumber(), 1 );
+            int column = 1;
+            int offset = problem.getSourceStart();
+            if ( offset >= 0 && offset <= document.getLength() )
+            {
+                try
+                {
+                    int lineIndex = document.getLineOfOffset( offset );
+                    line = lineIndex + 1;
+                    column = offset - document.getLineOffset( lineIndex ) + 1;
+                }
+                catch ( BadLocationException e )
+                {
+                    // Keep the compiler's line and column 1.
+                }
+            }
+            String message = problem.getMessage();
+            Integer problemId = problem.getID() > 0 ? Integer.valueOf( problem.getID() ) : null;
+            filtered.add( new LintFilesResponse.Problem( severity, line, column,
+                    message == null ? "No message provided" : message, problemId ) );
+            switch ( severity )
+            {
+                case ERROR -> errorCount++;
+                case WARNING -> warningCount++;
+                default -> infoCount++;
+            }
+        }
+        filtered.sort( ( first, second ) ->
+        {
+            int byLine = Integer.compare( first.line(), second.line() );
+            return byLine != 0 ? byLine : Integer.compare( first.column(), second.column() );
+        } );
+        boolean truncated = filtered.size() > maxProblems;
+        List<LintFilesResponse.Problem> listed = truncated
+                ? new ArrayList<>( filtered.subList( 0, maxProblems ) )
+                : filtered;
+        LintFilesResponse.FileResult result = new LintFilesResponse.FileResult( filePath, true, false, null,
+                truncated, List.copyOf( listed ) );
+        return new FileLintOutcome( result, errorCount, warningCount, infoCount );
+    }
+
+    private static CompilationProblemsResponse.Severity severityOf( IProblem problem )
+    {
+        if ( problem.isError() )
+        {
+            return CompilationProblemsResponse.Severity.ERROR;
+        }
+        if ( problem.isWarning() )
+        {
+            return CompilationProblemsResponse.Severity.WARNING;
+        }
+        return CompilationProblemsResponse.Severity.INFO;
+    }
+
+    private static int severityRank( CompilationProblemsResponse.Severity severity )
+    {
+        return switch ( severity )
+        {
+            case ERROR -> 0;
+            case WARNING -> 1;
+            case INFO -> 2;
+            case UNKNOWN -> 3;
+        };
+    }
+
+    private static void appendTimedOut( List<LintFilesResponse.FileResult> results, List<String> requestedPaths,
+            int from )
+    {
+        for ( int index = from; index < requestedPaths.size(); index++ )
+        {
+            String requested = requestedPaths.get( index );
+            String normalized = projectRelativePath( requested );
+            results.add( new LintFilesResponse.FileResult( normalized == null ? requested : normalized, false, true,
+                    null, false, List.of() ) );
+        }
+    }
+
+    private record FileLintOutcome( LintFilesResponse.FileResult result, int errorCount, int warningCount,
+            int infoCount )
+    {
+        static FileLintOutcome skipped( String filePath, LintFilesResponse.SkipReason reason )
+        {
+            return new FileLintOutcome( new LintFilesResponse.FileResult( filePath, false, false, reason, false,
+                    List.of() ), 0, 0, 0 );
+        }
+
+        static FileLintOutcome timedOut( String filePath )
+        {
+            return new FileLintOutcome( new LintFilesResponse.FileResult( filePath, false, true, null, false,
+                    List.of() ), 0, 0, 0 );
+        }
+    }
+
+    /**
+     * Cancels the JDT work when either the call's deadline passes or the running
+     * operation is cancelled; a NullProgressMonitor alone can never be cancelled.
+     */
+    private static final class LintMonitor extends NullProgressMonitor
+    {
+        private final IProgressMonitor cancellationSource;
+        private final long deadlineNanos;
+
+        LintMonitor( IProgressMonitor cancellationSource, long deadlineNanos )
+        {
+            this.cancellationSource = cancellationSource;
+            this.deadlineNanos = deadlineNanos;
+        }
+
+        @Override
+        public boolean isCanceled()
+        {
+            return System.nanoTime() - deadlineNanos >= 0 || cancellationSource.isCanceled()
+                    || Thread.currentThread().isInterrupted();
+        }
+    }
+
+    /** Collects the problems JDT reports during a reconcile. */
+    private static final class ProblemCollector implements IProblemRequestor
+    {
+        private final List<IProblem> problems = new ArrayList<>();
+
+        List<IProblem> problems()
+        {
+            return problems;
+        }
+
+        @Override
+        public void acceptProblem( IProblem problem )
+        {
+            if ( problem.getID() == IProblem.Task )
+            {
+                // TODO/FIXME/XXX task markers are not compiler problems;
+                // getCompilationErrors reads only problem markers.
+                return;
+            }
+            problems.add( problem );
+        }
+
+        @Override
+        public void beginReporting()
+        {
+            problems.clear();
+        }
+
+        @Override
+        public void endReporting()
+        {
+        }
+
+        @Override
+        public boolean isActive()
+        {
+            return true;
+        }
+    }
+
+    /**
+     * A private owner whose working copy reports its problems once armed. It stays
+     * unarmed while the working copy opens, so buildStructure runs no problem detection
+     * on the pre-reconcile buffer; {@code lintFile} arms it before reconciling.
+     */
+    static final class ProblemRequestorOwner extends WorkingCopyOwner
+    {
+        private IProblemRequestor requestor;
+
+        void arm( IProblemRequestor requestor )
+        {
+            this.requestor = requestor;
+        }
+
+        @Override
+        public IProblemRequestor getProblemRequestor( ICompilationUnit workingCopy )
+        {
+            return requestor;
         }
     }
 
