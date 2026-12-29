@@ -20,6 +20,7 @@ import com.github.gradusnikov.eclipse.assistai.mcp.results.FileListResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.ImportSuggestionsResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.JarExportResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.JavaDocResponse;
+import com.github.gradusnikov.eclipse.assistai.mcp.results.LintFilesResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.MarkdownOutlineResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.MavenBuildResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.MavenDependenciesResponse;
@@ -379,6 +380,35 @@ public class EclipseIntegrationsMcpServer
         return codeAnalysisService.getCompilationErrors( projectName, resourcePath, severity,
                 Optional.ofNullable( maxResults ).map( Integer::parseInt ).orElse( 0 ),
                 Optional.ofNullable( sinceMark ).map( Boolean::parseBoolean ).orElse( false ) );
+    }
+
+    @Tool( name = "lintFiles", longExecution = true, inlineWaitParam = "",
+            description = "Compiles Java files in memory with the JDT compiler on their saved content, without building the project and without writing markers or changing anything on disk. "
+                    + "An open editor's unsaved changes do not leak in - the saved file is what is compiled, so save the editor first to lint its changes. "
+                    + "Each file is independent: a missing file, a skipped file or a timeout does not hide the other files' results. "
+                    + "JDT task markers (TODO, FIXME, XXX) are not compiler problems and are not reported. "
+                    + "minSeverity keeps problems at or above the floor: ERROR, WARNING (default) or INFO; invalid values fail the call with VALIDATION_ERROR. "
+                    + "JDT omits unused-import warnings in a file that has a mandatory error, so a broken file can report fewer optional warnings than a build. "
+                    + "Per file, problems are sorted by line then column; maxProblemsPerFile truncates the listing (default 50, capped at 500) and sets truncated. "
+                    + "totalProblems, errorCount, warningCount and infoCount count every problem that passed minSeverity before truncation, so 'are there errors?' stays answerable. "
+                    + "timeout is the whole call's deadline in seconds (default 30); files not reached, or still compiling when it passes, report analyzed=false and timedOut=true, and complete is true only when every requested file has analyzed=true. "
+                    + "A path outside the project, a non-Java file, a non-Java project or an unreadable file is skipped per file with skippedReason (PATH_OUTSIDE_PROJECT, NOT_JAVA_FILE, NOT_IN_JAVA_PROJECT, UNREADABLE_FILE, FILE_NOT_FOUND). "
+                    + "An unknown project (PROJECT_NOT_FOUND), a closed project (RESOURCE_NOT_ACCESSIBLE) and invalid arguments (VALIDATION_ERROR) are call-level diagnostics with empty files. "
+                    + "Lint problems carry no marker id and no quick fixes; as a long-running tool it is tracked as an operation, so getOperationStatus polls it, and cancelOperation cancels it (stopping the compile and discarding its working copies, with no result returned) - only deadline expiry reports unfinished files as timedOut=true.",
+            type = "object", outputType = LintFilesResponse.class )
+    public LintFilesResponse lintFiles(
+            @ToolParam( name = "projectName", description = "The exact Eclipse project name (use listProjects to find it)", required = true )
+            String projectName,
+            @ToolParam( name = "paths", description = "Comma-separated project-relative paths of the Java files to lint (e.g. 'src/com/example/A.java,src/com/example/B.java')", required = true )
+            String paths,
+            @ToolParam( name = "minSeverity", description = "Lowest severity to report: 'ERROR', 'WARNING' (default) or 'INFO'; invalid values return VALIDATION_ERROR", required = false )
+            String minSeverity,
+            @ToolParam( name = "maxProblemsPerFile", type = "integer", description = "Maximum problems listed per file (default: 50, capped at 500); totals count before truncation", required = false )
+            String maxProblemsPerFile,
+            @ToolParam( name = "timeout", type = "integer", description = "Whole-call deadline in seconds (default: 30); files unfinished when it passes report timedOut=true, and 0 times out immediately", required = false )
+            String timeout )
+    {
+        return codeAnalysisService.lintFiles( projectName, paths, minSeverity, maxProblemsPerFile, timeout );
     }
 
     @Tool( name = "markProblems", description = "Marks the current problem markers of the whole workspace in memory as a baseline for this Eclipse session: when the mark was taken and how many problems it holds of each severity. "

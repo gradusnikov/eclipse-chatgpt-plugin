@@ -54,7 +54,7 @@ a `status` a caller can branch on, and `diagnostics` carrying a coded
 | [eclipse-coder](#eclipse-coder) | 24 |
 | [eclipse-context](#eclipse-context) | 7 |
 | [eclipse-git](#eclipse-git) | 31 |
-| [eclipse-ide](#eclipse-ide) | 56 |
+| [eclipse-ide](#eclipse-ide) | 57 |
 | [eclipse-pde](#eclipse-pde) | 6 |
 | [eclipse-runner](#eclipse-runner) | 21 |
 | [eclipse-tcpip-monitor](#eclipse-tcpip-monitor) | 14 |
@@ -1299,6 +1299,20 @@ Returns a high-level architectural map of the workspace: all projects, their sou
 | `maxPackagesPerProject` | integer |  | Maximum number of packages to show per project (default: 50). Lower this for large projects to get a quick overview. |
 
 **Returns** [`WorkspaceOverviewResponse`](#workspaceoverviewresponse)
+
+### `lintFiles` *(long)*
+
+Compiles Java files in memory with the JDT compiler on their saved content, without building the project and without writing markers or changing anything on disk. An open editor's unsaved changes do not leak in - the saved file is what is compiled, so save the editor first to lint its changes. Each file is independent: a missing file, a skipped file or a timeout does not hide the other files' results. JDT task markers (TODO, FIXME, XXX) are not compiler problems and are not reported. minSeverity keeps problems at or above the floor: ERROR, WARNING (default) or INFO; invalid values fail the call with VALIDATION_ERROR. JDT omits unused-import warnings in a file that has a mandatory error, so a broken file can report fewer optional warnings than a build. Per file, problems are sorted by line then column; maxProblemsPerFile truncates the listing (default 50, capped at 500) and sets truncated. totalProblems, errorCount, warningCount and infoCount count every problem that passed minSeverity before truncation, so 'are there errors?' stays answerable. timeout is the whole call's deadline in seconds (default 30); files not reached, or still compiling when it passes, report analyzed=false and timedOut=true, and complete is true only when every requested file has analyzed=true. A path outside the project, a non-Java file, a non-Java project or an unreadable file is skipped per file with skippedReason (PATH_OUTSIDE_PROJECT, NOT_JAVA_FILE, NOT_IN_JAVA_PROJECT, UNREADABLE_FILE, FILE_NOT_FOUND). An unknown project (PROJECT_NOT_FOUND), a closed project (RESOURCE_NOT_ACCESSIBLE) and invalid arguments (VALIDATION_ERROR) are call-level diagnostics with empty files. Lint problems carry no marker id and no quick fixes; as a long-running tool it is tracked as an operation, so getOperationStatus polls it, and cancelOperation cancels it (stopping the compile and discarding its working copies, with no result returned) - only deadline expiry reports unfinished files as timedOut=true.
+
+| Parameter | Type | | Description |
+|---|---|---|---|
+| `projectName` | string | \* | The exact Eclipse project name (use listProjects to find it) |
+| `paths` | string | \* | Comma-separated project-relative paths of the Java files to lint (e.g. 'src/com/example/A.java,src/com/example/B.java') |
+| `minSeverity` | string |  | Lowest severity to report: 'ERROR', 'WARNING' (default) or 'INFO'; invalid values return VALIDATION_ERROR |
+| `maxProblemsPerFile` | integer |  | Maximum problems listed per file (default: 50, capped at 500); totals count before truncation |
+| `timeout` | integer |  | Whole-call deadline in seconds (default: 30); files unfinished when it passes report timedOut=true, and 0 times out immediately |
+
+**Returns** [`LintFilesResponse`](#lintfilesresponse)
 
 ### `listMavenProjects`
 
@@ -2841,6 +2855,19 @@ Reads the content of the given web page and returns it as markdown, together wit
 | `projects` | [`WorkspaceOverviewResponseProjectOverview`](#workspaceoverviewresponseprojectoverview)[] |
 | `summaryText` | `String` |
 
+### `LintFilesResponse`
+
+| Field | Type |
+|---|---|
+| `projectName` | `String` |
+| `files` | [`LintFilesResponseFileResult`](#lintfilesresponsefileresult)[] |
+| `totalProblems` | `int` |
+| `errorCount` | `int` |
+| `warningCount` | `int` |
+| `infoCount` | `int` |
+| `complete` | `boolean` |
+| `diagnostics` | [`Diagnostic`](#diagnostic)[] |
+
 ### `MavenProjectListResponse`
 
 | Field | Type |
@@ -3853,6 +3880,17 @@ Reads the content of the given web page and returns it as markdown, together wit
 | `typeCount` | `int` |
 | `packages` | [`WorkspaceOverviewResponsePackageOverview`](#workspaceoverviewresponsepackageoverview)[] |
 
+### `LintFilesResponseFileResult`
+
+| Field | Type |
+|---|---|
+| `filePath` | `String` |
+| `analyzed` | `boolean` |
+| `timedOut` | `boolean` |
+| `skippedReason` | [`LintFilesResponseSkipReason`](#lintfilesresponseskipreason) |
+| `truncated` | `boolean` |
+| `problems` | [`LintFilesResponseProblem`](#lintfilesresponseproblem)[] |
+
 ### `MavenProjectListResponseMavenProject`
 
 | Field | Type |
@@ -4207,6 +4245,20 @@ Reads the content of the given web page and returns it as markdown, together wit
 | `packageName` | `String` |
 | `typeCount` | `int` |
 | `typeNames` | `String`[] |
+
+### `LintFilesResponseSkipReason`
+
+`FILE_NOT_FOUND` \| `NOT_JAVA_FILE` \| `PATH_OUTSIDE_PROJECT` \| `NOT_IN_JAVA_PROJECT` \| `UNREADABLE_FILE`
+
+### `LintFilesResponseProblem`
+
+| Field | Type |
+|---|---|
+| `severity` | [`CompilationProblemsResponseSeverity`](#compilationproblemsresponseseverity) |
+| `line` | `int` |
+| `column` | `int` |
+| `message` | `String` |
+| `problemId` | `Integer` |
 
 ### `McpSchemaRole`
 
