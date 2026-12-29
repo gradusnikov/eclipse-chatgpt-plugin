@@ -266,10 +266,19 @@ public class ResponseSchemaPDETest
     }
 
     @Test
+    public void problemsAdvertiseTheMarkFilter()
+    {
+        Map<String, Object> fields = properties( CompilationProblemsResponse.class );
+
+        assertEquals( "boolean", ( (Map<String, Object>) fields.get( "sinceMark" ) ).get( "type" ) );
+        assertEquals( "integer", ( (Map<String, Object>) fields.get( "knownProblems" ) ).get( "type" ) );
+    }
+
+    @Test
     public void problemsReportACleanProject()
     {
         CompilationProblemsResponse response = new CompilationProblemsResponse(
-                "Project: P", 0, 0, 0, 0, List.of(), false, 0, "Found 0 problems." );
+                "Project: P", 0, 0, 0, 0, List.of(), false, 0, "Found 0 problems.", false, 0 );
 
         assertFalse( response.hasErrors() );
         assertEquals( 0, response.totalProblems() );
@@ -280,10 +289,27 @@ public class ResponseSchemaPDETest
     public void problemsReportErrorsPresent()
     {
         CompilationProblemsResponse response = new CompilationProblemsResponse(
-                "Project: P", 3, 2, 1, 0, List.of(), true, 0, "Showing 1 of 3 problems found." );
+                "Project: P", 3, 2, 1, 0, List.of(), true, 0, "Showing 1 of 3 problems found.", true, 4 );
 
         assertTrue( response.hasErrors() );
         assertTrue( response.truncated() );
+        assertTrue( response.sinceMark() );
+        assertEquals( 4, response.knownProblems() );
+    }
+
+    @Test
+    public void problemMarkAdvertisesWhenItWasTakenAndItsCounts()
+    {
+        Map<String, Object> fields = properties( ProblemMarkResponse.class );
+
+        assertEquals( "string", SchemaTypes.carriedBy( (Map<String, Object>) fields.get( "markedAt" ) ) );
+        assertEquals( "integer", SchemaTypes.carriedBy( (Map<String, Object>) fields.get( "markedAtEpochMillis" ) ) );
+        assertEquals( "integer", SchemaTypes.carriedBy( (Map<String, Object>) fields.get( "totalProblems" ) ) );
+        assertEquals( "integer", SchemaTypes.carriedBy( (Map<String, Object>) fields.get( "errorCount" ) ) );
+        assertEquals( "integer", SchemaTypes.carriedBy( (Map<String, Object>) fields.get( "warningCount" ) ) );
+        assertEquals( "integer", SchemaTypes.carriedBy( (Map<String, Object>) fields.get( "infoCount" ) ) );
+        assertEquals( fields.keySet(),
+                McpJson.toMap( new ProblemMarkResponse( "2026-12-29T00:00:00Z", 1000L, 2, 1, 1, 0 ) ).keySet() );
     }
 
     // ---- operation status ------------------------------------------------

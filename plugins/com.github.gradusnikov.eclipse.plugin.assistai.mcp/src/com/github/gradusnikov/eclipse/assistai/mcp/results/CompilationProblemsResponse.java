@@ -16,6 +16,10 @@ import java.util.List;
  * @param skippedMarkers markers that could not be read and are in no count - usually because
  *            they were deleted while the report was made, as a build does. Ask again for
  *            a settled answer
+ * @param sinceMark whether a problem baseline was applied; false when {@code sinceMark}
+ *            was not asked for or no baseline was set
+ * @param knownProblems how many pre-existing problems the baseline suppressed from this
+ *            listing, counted before {@code maxResults} cut it
  */
 public record CompilationProblemsResponse(
     String scope,
@@ -26,7 +30,9 @@ public record CompilationProblemsResponse(
     List<FileProblems> files,
     boolean truncated,
     int skippedMarkers,
-    String summaryText
+    String summaryText,
+    boolean sinceMark,
+    int knownProblems
 )
 {
     public enum Severity

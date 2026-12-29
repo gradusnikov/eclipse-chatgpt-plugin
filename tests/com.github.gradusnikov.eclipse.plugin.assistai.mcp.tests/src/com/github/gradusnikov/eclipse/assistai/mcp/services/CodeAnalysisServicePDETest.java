@@ -1,6 +1,7 @@
 
 package com.github.gradusnikov.eclipse.assistai.mcp.services;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -8,9 +9,15 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 import java.util.UUID;
 
 import org.eclipse.core.resources.IFile;
@@ -42,10 +49,14 @@ import org.osgi.framework.FrameworkUtil;
 import org.osgi.util.tracker.ServiceTracker;
 
 import com.github.gradusnikov.eclipse.assistai.Activator;
+import com.github.gradusnikov.eclipse.assistai.mcp.annotations.Tool;
+import com.github.gradusnikov.eclipse.assistai.mcp.annotations.ToolParam;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.CallHierarchyResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.CompilationProblemsResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.ImportSuggestionsResponse;
+import com.github.gradusnikov.eclipse.assistai.mcp.results.ProblemMarkResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.QuickFixResponse;
+import com.github.gradusnikov.eclipse.assistai.mcp.servers.EclipseIntegrationsMcpServer;
 import com.github.gradusnikov.eclipse.assistai.mcp.services.CodeAnalysisService;
 
 public class CodeAnalysisServicePDETest {
@@ -56,6 +67,7 @@ public class CodeAnalysisServicePDETest {
     private IJavaProject javaProject;
     private CodeAnalysisService service;
     private NullProgressMonitor monitor = new NullProgressMonitor();
+    private final List<IProject> extraProjects = new ArrayList<>();
     
     @BeforeEach
     public void beforeEach() throws CoreException, IOException, InterruptedException {
@@ -185,6 +197,20 @@ public class CodeAnalysisServicePDETest {
                 }
             }
         }
+        for (IProject extra : extraProjects) {
+            if (extra == null || !extra.exists()) {
+                continue;
+            }
+            try {
+                if (extra.isOpen()) {
+                    extra.close(monitor);
+                }
+                extra.delete(true, true, monitor);
+            } catch (CoreException e) {
+                extra.delete(false, true, monitor);
+            }
+        }
+        extraProjects.clear();
     }
     
     @Test
@@ -716,5 +742,496 @@ public class CodeAnalysisServicePDETest {
         assertTrue(report.summaryText().contains("1 marker(s) could not be read"), report.summaryText());
         assertEquals(0, service.describeProblems("scope", new IMarker[] { error }, -1, 50).skippedMarkers());
         assertTrue(service.describeProblems("scope", new IMarker[] { error, warning }, -1, 1).truncated());
+    }
+
+    // -------------------------------------------------------------------------
+    // problem baseline (markProblems / sinceMark)
+    // -------------------------------------------------------------------------
+
+    @Test
+    public void markProblemsReportsOnlyProblemsAddedAfterTheMark() throws CoreException, InterruptedException {
+        createClassWithErrors();
+        buildAndSettle();
+        IMarker[] markers = project.findMarkers(IMarker.PROBLEM, true, IResource.DEPTH_INFINITE);
+        org.junit.jupiter.api.Assumptions.assumeTrue(markers.length > 0,
+                "No error markers generated - Java builder not active in this environment");
+
+        CompilationProblemsResponse before = service.getCompilationErrors(testProjectName, "ALL", 50);
+        ProblemMarkResponse mark = service.markProblems();
+
+        assertNotNull(mark.markedAt(), "the mark says when it was taken");
+        assertTrue(mark.markedAtEpochMillis() > 0);
+        assertTrue(mark.totalProblems() >= before.totalProblems());
+        assertTrue(mark.errorCount() >= before.errorCount());
+        assertTrue(mark.totalProblems() >= mark.errorCount() + mark.warningCount() + mark.infoCount(),
+                "every ERROR/WARNING/INFO marker is counted in one bucket");
+
+        createFile("src/com/example/SecondError.java",
+                "package com.example;\n\npublic class SecondError {\n    int broken = missingName;\n}\n");
+        buildAndSettle();
+
+        CompilationProblemsResponse after = service.getCompilationErrors(testProjectName, null, "ALL", 50, true);
+
+        assertTrue(after.sinceMark(), "a baseline was applied");
+        assertEquals(before.totalProblems(), after.knownProblems());
+        assertEquals(1, after.totalProblems());
+        assertEquals(1, after.errorCount());
+        assertEquals(0, after.warningCount());
+        assertEquals(0, after.infoCount());
+        assertEquals(1, after.files().size());
+        assertEquals("src/com/example/SecondError.java", after.files().get(0).filePath());
+        assertTrue(after.files().get(0).problems().get(0).message().contains("missingName"));
+        assertTrue(after.summaryText().contains(before.totalProblems() + " pre-existing problem(s) were omitted."),
+                after.summaryText());
+    }
+
+    @Test
+    public void aProblemThatMovedLinesIsStillKnown() throws CoreException, InterruptedException {
+        createClassWithErrors();
+        buildAndSettle();
+        IMarker[] markers = project.findMarkers(IMarker.PROBLEM, true, IResource.DEPTH_INFINITE);
+        org.junit.jupiter.api.Assumptions.assumeTrue(markers.length > 0,
+                "No error markers generated - Java builder not active in this environment");
+
+        CompilationProblemsResponse before = service.getCompilationErrors(testProjectName, null, "ALL", 50);
+        int originalLine = before.files().get(0).problems().get(0).lineNumber();
+        service.markProblems();
+
+        createFile("src/com/example/ErrorClass.java",
+                "package com.example;\n\n" +
+                "// a comment that shifts every line down\n" +
+                "public class ErrorClass {\n" +
+                "    public void methodWithError() {\n" +
+                "        // This will cause a compilation error\n" +
+                "        System.out.println(undefinedVariable);\n" +
+                "    }\n" +
+                "}\n");
+        buildAndSettle();
+
+        CompilationProblemsResponse unfiltered = service.getCompilationErrors(testProjectName, null, "ALL", 50);
+        assertTrue(unfiltered.totalProblems() > 0, "the problem still exists after the edit");
+        int shiftedLine = unfiltered.files().get(0).problems().get(0).lineNumber();
+        assertNotEquals(originalLine, shiftedLine, "the edit moved the line");
+
+        CompilationProblemsResponse since = service.getCompilationErrors(testProjectName, null, "ALL", 50, true);
+        assertTrue(since.sinceMark());
+        assertEquals(0, since.totalProblems(), "the line is not part of the signature");
+        assertEquals(before.totalProblems(), since.knownProblems());
+        assertTrue(since.files().isEmpty(), "files with no new problems do not appear");
+    }
+
+    @Test
+    public void aProblemFixedAndReintroducedIsStillKnownUntilANewMark() throws CoreException, InterruptedException {
+        createClassWithErrors();
+        buildAndSettle();
+        IMarker[] markers = project.findMarkers(IMarker.PROBLEM, true, IResource.DEPTH_INFINITE);
+        org.junit.jupiter.api.Assumptions.assumeTrue(markers.length > 0,
+                "No error markers generated - Java builder not active in this environment");
+        service.markProblems();
+
+        createFile("src/com/example/ErrorClass.java",
+                "package com.example;\n\n" +
+                "public class ErrorClass {\n" +
+                "    public void methodWithError() {\n" +
+                "        System.out.println(\"fixed\");\n" +
+                "    }\n" +
+                "}\n");
+        buildAndSettle();
+        CompilationProblemsResponse fixed = service.getCompilationErrors(testProjectName, null, "ALL", 50, true);
+        assertEquals(0, fixed.totalProblems());
+        assertEquals(0, fixed.knownProblems(), "nothing is current, so the baseline suppresses nothing");
+
+        createFile("src/com/example/ErrorClass.java",
+                "package com.example;\n\n" +
+                "public class ErrorClass {\n" +
+                "    public void methodWithError() {\n" +
+                "        System.out.println(undefinedVariable);\n" +
+                "    }\n" +
+                "}\n");
+        buildAndSettle();
+
+        CompilationProblemsResponse reintroduced = service.getCompilationErrors(testProjectName, null, "ALL", 50, true);
+        assertTrue(reintroduced.sinceMark());
+        assertEquals(0, reintroduced.totalProblems(), "the reintroduced problem matches the baseline signature");
+        assertEquals(1, reintroduced.knownProblems());
+        assertEquals(1, service.getCompilationErrors(testProjectName, null, "ALL", 50).totalProblems(),
+                "the problem is really there; only the baseline hides it");
+
+        // A new mark taken while the problem is fixed drops its signature, so the next
+        // reintroduction is new again.
+        createFile("src/com/example/ErrorClass.java",
+                "package com.example;\n\n" +
+                "public class ErrorClass {\n" +
+                "    public void methodWithError() {\n" +
+                "        System.out.println(\"fixed\");\n" +
+                "    }\n" +
+                "}\n");
+        buildAndSettle();
+        service.markProblems();
+        createFile("src/com/example/ErrorClass.java",
+                "package com.example;\n\n" +
+                "public class ErrorClass {\n" +
+                "    public void methodWithError() {\n" +
+                "        System.out.println(undefinedVariable);\n" +
+                "    }\n" +
+                "}\n");
+        buildAndSettle();
+
+        CompilationProblemsResponse afterNewMark = service.getCompilationErrors(testProjectName, null, "ALL", 50, true);
+        assertTrue(afterNewMark.sinceMark());
+        assertEquals(1, afterNewMark.totalProblems(), "a new mark makes it new again");
+        assertEquals(0, afterNewMark.knownProblems());
+    }
+
+    @Test
+    public void duplicateProblemsOnlyCountAboveTheBaselineMultiplicity() throws CoreException, InterruptedException {
+        createFile("src/com/example/DuplicateError.java",
+                "package com.example;\n\n" +
+                "public class DuplicateError {\n" +
+                "    int first = unknownName;\n" +
+                "}\n");
+        buildAndSettle();
+        CompilationProblemsResponse before = service.getCompilationErrors(testProjectName, null, "ALL", 50);
+        org.junit.jupiter.api.Assumptions.assumeTrue(before.totalProblems() > 0,
+                "No error markers generated - Java builder not active in this environment");
+        assertEquals(1, before.totalProblems());
+        service.markProblems();
+
+        createFile("src/com/example/DuplicateError.java",
+                "package com.example;\n\n" +
+                "public class DuplicateError {\n" +
+                "    int first = unknownName;\n" +
+                "\n" +
+                "    void more() {\n" +
+                "        int second = unknownName;\n" +
+                "    }\n" +
+                "}\n");
+        buildAndSettle();
+
+        CompilationProblemsResponse all = service.getCompilationErrors(testProjectName, null, "ALL", 50);
+        assertEquals(2, all.totalProblems(), "two identical problems are now present");
+
+        CompilationProblemsResponse since = service.getCompilationErrors(testProjectName, null, "ALL", 50, true);
+        assertTrue(since.sinceMark());
+        assertEquals(1, since.totalProblems(), "one of the two is covered by the baseline");
+        assertEquals(1, since.errorCount());
+        assertEquals(1, since.knownProblems());
+        assertEquals(7, since.files().get(0).problems().get(0).lineNumber(),
+                "the baseline covers the earlier line; the excess trailing occurrence is the new one");
+    }
+
+    @Test
+    public void severityFilterCombinesWithTheMark() throws CoreException, InterruptedException {
+        javaProject.setOption(JavaCore.COMPILER_PB_UNUSED_LOCAL, JavaCore.WARNING);
+        createClassWithErrors();
+        createClassWithWarnings();
+        buildAndSettle();
+        IMarker[] markers = project.findMarkers(IMarker.PROBLEM, true, IResource.DEPTH_INFINITE);
+        org.junit.jupiter.api.Assumptions.assumeTrue(markers.length > 0,
+                "No error markers generated - Java builder not active in this environment");
+
+        CompilationProblemsResponse before = service.getCompilationErrors(testProjectName, null, "ALL", 50);
+        assertTrue(before.errorCount() > 0, "the error class must report an error");
+        assertTrue(before.warningCount() > 0, "the unused local must report a warning");
+        service.markProblems();
+
+        createFile("src/com/example/NewError.java",
+                "package com.example;\n\npublic class NewError {\n    int broken = missingName;\n}\n");
+        createFile("src/com/example/NewWarning.java",
+                "package com.example;\n\npublic class NewWarning {\n    public void warn() {\n        int unused = 1;\n    }\n}\n");
+        buildAndSettle();
+
+        CompilationProblemsResponse errors = service.getCompilationErrors(testProjectName, null, "ERROR", 50, true);
+        assertTrue(errors.sinceMark());
+        assertEquals(1, errors.totalProblems());
+        assertEquals(1, errors.errorCount());
+        assertEquals(0, errors.warningCount());
+        assertEquals(before.errorCount(), errors.knownProblems(), "known warnings are not counted under an ERROR filter");
+        assertEquals("src/com/example/NewError.java", errors.files().get(0).filePath());
+
+        CompilationProblemsResponse warnings = service.getCompilationErrors(testProjectName, null, "WARNING", 50, true);
+        assertTrue(warnings.sinceMark());
+        assertEquals(1, warnings.totalProblems());
+        assertEquals(1, warnings.warningCount());
+        assertEquals(0, warnings.errorCount());
+        assertEquals(before.warningCount(), warnings.knownProblems(), "known errors are not counted under a WARNING filter");
+        assertEquals("src/com/example/NewWarning.java", warnings.files().get(0).filePath());
+    }
+
+    @Test
+    public void projectAndResourceScopeCombineWithTheMark() throws CoreException, InterruptedException {
+        createClassWithErrors();
+        buildAndSettle();
+        IMarker[] markers = project.findMarkers(IMarker.PROBLEM, true, IResource.DEPTH_INFINITE);
+        org.junit.jupiter.api.Assumptions.assumeTrue(markers.length > 0,
+                "No error markers generated - Java builder not active in this environment");
+        service.markProblems();
+
+        IFolder otherPackage = project.getFolder(new Path("src/com/other"));
+        if (!otherPackage.exists()) {
+            otherPackage.create(true, true, monitor);
+        }
+        createFile("src/com/other/AlsoBroken.java",
+                "package com.other;\n\npublic class AlsoBroken {\n    int x = undefinedVariable;\n}\n");
+
+        String secondName = TEST_PROJECT_NAME_PREFIX + "_second_" + UUID.randomUUID();
+        IProject second = createJavaProject(secondName);
+        extraProjects.add(second);
+        IFile secondFile = second.getFile(new Path("src/com/example/Broken.java"));
+        ByteArrayInputStream secondSource = new ByteArrayInputStream(
+                "package com.example;\n\npublic class Broken {\n    int x = missingName;\n}\n".getBytes());
+        secondFile.create(secondSource, true, monitor);
+
+        buildAndSettle();
+        second.build(IncrementalProjectBuilder.FULL_BUILD, monitor);
+        Job.getJobManager().join(ResourcesPlugin.FAMILY_MANUAL_BUILD, monitor);
+        Job.getJobManager().join(ResourcesPlugin.FAMILY_AUTO_BUILD, monitor);
+        Thread.sleep(500);
+
+        CompilationProblemsResponse otherProject = service.getCompilationErrors(secondName, null, "ALL", 50, true);
+        assertTrue(otherProject.sinceMark());
+        assertEquals(1, otherProject.totalProblems(), "a project created after the mark is not in the workspace-wide baseline");
+        assertEquals(1, otherProject.errorCount());
+        assertEquals(0, otherProject.knownProblems());
+        assertEquals(secondName, otherProject.files().get(0).projectName());
+        assertEquals("src/com/example/Broken.java", otherProject.files().get(0).filePath());
+
+        CompilationProblemsResponse otherFolder = service.getCompilationErrors(
+                testProjectName, "src/com/other", "ALL", 50, true);
+        assertTrue(otherFolder.sinceMark());
+        assertEquals(1, otherFolder.totalProblems());
+        assertEquals(0, otherFolder.knownProblems());
+        assertEquals(1, otherFolder.files().size());
+        assertEquals("src/com/other/AlsoBroken.java", otherFolder.files().get(0).filePath());
+
+        CompilationProblemsResponse exampleFolder = service.getCompilationErrors(
+                testProjectName, "src/com/example", "ALL", 50, true);
+        assertTrue(exampleFolder.sinceMark());
+        assertEquals(0, exampleFolder.totalProblems(), "the only problem there is in the baseline");
+        assertEquals(1, exampleFolder.knownProblems());
+        assertTrue(exampleFolder.files().isEmpty(), "files with no new problems do not appear");
+    }
+
+    @Test
+    public void sinceMarkWithoutAMarkReportsEverything() throws CoreException, InterruptedException {
+        createClassWithErrors();
+        buildAndSettle();
+        IMarker[] markers = project.findMarkers(IMarker.PROBLEM, true, IResource.DEPTH_INFINITE);
+        org.junit.jupiter.api.Assumptions.assumeTrue(markers.length > 0,
+                "No error markers generated - Java builder not active in this environment");
+
+        // A direct instance, because the injected singleton may carry a mark from an
+        // earlier test method in the same harness.
+        CodeAnalysisService unmarked = new CodeAnalysisService();
+        unmarked.logger = service.logger;
+        unmarked.aiIgnoreService = service.aiIgnoreService;
+        unmarked.typeSources = service.typeSources;
+
+        CompilationProblemsResponse all = unmarked.getCompilationErrors(
+                testProjectName, null, "ALL", 50, false);
+        CompilationProblemsResponse asked = unmarked.getCompilationErrors(
+                testProjectName, null, "ALL", 50, true);
+
+        assertFalse(all.sinceMark());
+        assertFalse(asked.sinceMark(), "no baseline was set, so sinceMark reads as false");
+        assertEquals(0, asked.knownProblems());
+        assertEquals(all.totalProblems(), asked.totalProblems());
+        assertEquals(all.errorCount(), asked.errorCount());
+        assertEquals(all.warningCount(), asked.warningCount());
+        assertEquals(all.infoCount(), asked.infoCount());
+        assertEquals(all.files().size(), asked.files().size());
+        assertFalse(asked.summaryText().contains("pre-existing"), asked.summaryText());
+    }
+
+    @Test
+    public void aSecondMarkReplacesTheBaseline() throws CoreException, InterruptedException {
+        createClassWithErrors();
+        buildAndSettle();
+        IMarker[] markers = project.findMarkers(IMarker.PROBLEM, true, IResource.DEPTH_INFINITE);
+        org.junit.jupiter.api.Assumptions.assumeTrue(markers.length > 0,
+                "No error markers generated - Java builder not active in this environment");
+        service.markProblems();
+
+        createFile("src/com/example/AddedLater.java",
+                "package com.example;\n\npublic class AddedLater {\n    int y = laterName;\n}\n");
+        buildAndSettle();
+        CompilationProblemsResponse first = service.getCompilationErrors(testProjectName, null, "ALL", 50, true);
+        assertEquals(1, first.totalProblems());
+        assertEquals(1, first.errorCount());
+
+        ProblemMarkResponse secondMark = service.markProblems();
+        assertTrue(secondMark.errorCount() >= 2, "the second mark includes both errors");
+
+        CompilationProblemsResponse afterSecond = service.getCompilationErrors(testProjectName, null, "ALL", 50, true);
+        assertTrue(afterSecond.sinceMark());
+        assertEquals(0, afterSecond.totalProblems(), "both problems are covered by the new baseline");
+        assertEquals(first.knownProblems() + first.totalProblems(), afterSecond.knownProblems());
+        assertTrue(afterSecond.files().isEmpty());
+    }
+
+    @Test
+    public void truncationAppliesToTheNewProblemsAndKnownCountIsBeforeTruncation()
+            throws CoreException, InterruptedException {
+        createClassWithErrors();
+        buildAndSettle();
+        IMarker[] markers = project.findMarkers(IMarker.PROBLEM, true, IResource.DEPTH_INFINITE);
+        org.junit.jupiter.api.Assumptions.assumeTrue(markers.length > 0,
+                "No error markers generated - Java builder not active in this environment");
+        CompilationProblemsResponse before = service.getCompilationErrors(testProjectName, null, "ALL", 50);
+        service.markProblems();
+
+        createFile("src/com/example/ThreeErrors.java",
+                "package com.example;\n\n" +
+                "public class ThreeErrors {\n" +
+                "    int one = missingOne;\n" +
+                "    int two = missingTwo;\n" +
+                "    int three = missingThree;\n" +
+                "}\n");
+        buildAndSettle();
+
+        CompilationProblemsResponse limited = service.getCompilationErrors(testProjectName, null, "ALL", 1, true);
+        assertTrue(limited.sinceMark());
+        assertEquals(3, limited.totalProblems(), "counts cover the new problems before truncation");
+        assertEquals(3, limited.errorCount());
+        assertEquals(0, limited.warningCount());
+        assertEquals(0, limited.infoCount());
+        assertTrue(limited.truncated());
+        assertEquals(1, limited.files().stream().mapToInt(file -> file.problems().size()).sum(),
+                "maxResults caps the new problems listed");
+        assertEquals(before.totalProblems(), limited.knownProblems(),
+                "knownProblems counts baseline suppressions regardless of maxResults");
+        assertTrue(limited.summaryText().contains("Showing 1 of 3 problems found."), limited.summaryText());
+        assertTrue(limited.summaryText().contains(
+                before.totalProblems() + " pre-existing problem(s) were omitted."), limited.summaryText());
+
+        CompilationProblemsResponse full = service.getCompilationErrors(testProjectName, null, "ALL", 50, true);
+        assertFalse(full.truncated());
+        assertEquals(3, full.totalProblems());
+        assertEquals(3, full.files().stream().mapToInt(file -> file.problems().size()).sum());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    public void markProblemsAndSinceMarkAnnotationsForwardToTheService() throws Exception {
+        Method get = EclipseIntegrationsMcpServer.class.getMethod("getCompilationErrors",
+                String.class, String.class, String.class, String.class, String.class);
+        Tool getTool = get.getAnnotation(Tool.class);
+        assertNotNull(getTool);
+        assertEquals("getCompilationErrors", getTool.name());
+        assertEquals(CompilationProblemsResponse.class, getTool.outputType());
+        assertFalse(getTool.longExecution());
+        assertEquals(List.of("projectName", "resourcePath", "severity", "maxResults", "sinceMark"),
+                Arrays.stream(get.getParameters()).map(p -> p.getAnnotation(ToolParam.class))
+                        .map(ToolParam::name).toList());
+        assertArrayEquals(new String[] { "string", "string", "string", "integer", "boolean" },
+                Arrays.stream(get.getParameters()).map(p -> p.getAnnotation(ToolParam.class).type())
+                        .toArray(String[]::new));
+        assertTrue(Arrays.stream(get.getParameters()).allMatch(p -> !p.getAnnotation(ToolParam.class).required()));
+
+        Method mark = EclipseIntegrationsMcpServer.class.getMethod("markProblems");
+        Tool markTool = mark.getAnnotation(Tool.class);
+        assertNotNull(markTool);
+        assertEquals("markProblems", markTool.name());
+        assertEquals(ProblemMarkResponse.class, markTool.outputType());
+        assertEquals(0, mark.getParameterCount());
+        assertFalse(markTool.longExecution());
+        assertTrue(markTool.confirm().isBlank());
+
+        RecordingCodeAnalysisService recording = new RecordingCodeAnalysisService();
+        EclipseIntegrationsMcpServer server = new EclipseIntegrationsMcpServer();
+        Field field = EclipseIntegrationsMcpServer.class.getDeclaredField("codeAnalysisService");
+        field.setAccessible(true);
+        field.set(server, recording);
+
+        server.getCompilationErrors("P", "src/A.java", "ERROR", "7", "true");
+        assertEquals("P", recording.projectName);
+        assertEquals("src/A.java", recording.resourcePath);
+        assertEquals("ERROR", recording.severity);
+        assertEquals(7, recording.maxResults);
+        assertTrue(recording.sinceMark);
+
+        server.getCompilationErrors(null, null, null, null, "false");
+        assertFalse(recording.sinceMark);
+        server.getCompilationErrors(null, null, null, null, null);
+        assertFalse(recording.sinceMark, "omitted sinceMark defaults to false");
+
+        ProblemMarkResponse marked = server.markProblems();
+        assertSame(recording.markResponse, marked);
+    }
+
+    private void buildAndSettle() throws CoreException, InterruptedException {
+        project.refreshLocal(IResource.DEPTH_INFINITE, monitor);
+        project.build(IncrementalProjectBuilder.FULL_BUILD, monitor);
+        Job.getJobManager().join(ResourcesPlugin.FAMILY_MANUAL_BUILD, monitor);
+        Job.getJobManager().join(ResourcesPlugin.FAMILY_AUTO_BUILD, monitor);
+        Thread.sleep(500);
+    }
+
+    private IProject createJavaProject(String name) throws CoreException {
+        org.eclipse.core.resources.IWorkspaceRoot root = ResourcesPlugin.getWorkspace().getRoot();
+        IProject created = root.getProject(name);
+        if (created.exists()) {
+            created.delete(true, true, monitor);
+        }
+        created = root.getProject(name);
+        IProjectDescription desc = created.getWorkspace().newProjectDescription(created.getName());
+        created.create(desc, monitor);
+        created.open(monitor);
+        IProjectDescription openDesc = created.getDescription();
+        openDesc.setNatureIds(new String[] { JavaCore.NATURE_ID });
+        created.setDescription(openDesc, monitor);
+
+        IJavaProject java = JavaCore.create(created);
+        java.setOption(JavaCore.COMPILER_COMPLIANCE, "21");
+        java.setOption(JavaCore.COMPILER_SOURCE, "21");
+        java.setOption(JavaCore.COMPILER_CODEGEN_TARGET_PLATFORM, "21");
+        IFolder binFolder = created.getFolder("bin");
+        if (!binFolder.exists()) {
+            binFolder.create(true, true, monitor);
+        }
+        java.setOutputLocation(binFolder.getFullPath(), monitor);
+        IFolder srcFolder = created.getFolder("src");
+        if (!srcFolder.exists()) {
+            srcFolder.create(IResource.NONE, true, monitor);
+        }
+        IFolder comFolder = created.getFolder("src/com");
+        if (!comFolder.exists()) {
+            comFolder.create(IResource.NONE, true, monitor);
+        }
+        IFolder packageFolder = created.getFolder("src/com/example");
+        if (!packageFolder.exists()) {
+            packageFolder.create(IResource.NONE, true, monitor);
+        }
+        java.setRawClasspath(new org.eclipse.jdt.core.IClasspathEntry[] {
+                JavaCore.newSourceEntry(created.getFullPath().append("src")),
+                JavaRuntime.getDefaultJREContainerEntry() }, monitor);
+        return created;
+    }
+
+    private static final class RecordingCodeAnalysisService extends CodeAnalysisService {
+        private String projectName;
+        private String resourcePath;
+        private String severity;
+        private Integer maxResults;
+        private boolean sinceMark;
+        private final ProblemMarkResponse markResponse =
+                new ProblemMarkResponse("2026-12-29T00:00:00Z", 1000L, 2, 1, 1, 0);
+
+        @Override
+        public CompilationProblemsResponse getCompilationErrors(String projectName, String resourcePath,
+                String severity, Integer maxResults, boolean sinceMark) {
+            this.projectName = projectName;
+            this.resourcePath = resourcePath;
+            this.severity = severity;
+            this.maxResults = maxResults;
+            this.sinceMark = sinceMark;
+            return new CompilationProblemsResponse("Project: P", 0, 0, 0, 0, List.of(), false, 0,
+                    "Found 0 problems.", sinceMark, 0);
+        }
+
+        @Override
+        public ProblemMarkResponse markProblems() {
+            return markResponse;
+        }
     }
 }

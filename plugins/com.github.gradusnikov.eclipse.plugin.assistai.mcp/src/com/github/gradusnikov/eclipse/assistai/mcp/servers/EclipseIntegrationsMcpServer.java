@@ -30,6 +30,7 @@ import com.github.gradusnikov.eclipse.assistai.mcp.results.MethodSourceResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.OpenFileResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.OpenProjectResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.PackageSummaryResponse;
+import com.github.gradusnikov.eclipse.assistai.mcp.results.ProblemMarkResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.ProjectLayoutResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.ProjectLifecycleResponse;
 import com.github.gradusnikov.eclipse.assistai.mcp.results.ProjectListResponse;
@@ -358,7 +359,11 @@ public class EclipseIntegrationsMcpServer
     @Tool( name = "getCompilationErrors", description = "Retrieves compilation errors and problems from the current workspace, a specific project, or one folder or file within it. "
             + "Reads existing markers without refreshing or building; use buildWorkspace to compile saved changes first. "
             + "Reports errorCount/warningCount for everything that matched, before any truncation, so 'are there errors?' is answerable "
-            + "even from a shortened listing. Each problem carries its markerId and quick-fix indices for executeQuickFix.",
+            + "even from a shortened listing. Each problem carries its markerId and quick-fix indices for executeQuickFix. "
+            + "sinceMark=true reports only problems not covered by the last markProblems baseline, identified by project, file path, severity, message and problem id with multiplicity: "
+            + "a line that moved or a marker a build recreated stays known, and a problem known at the mark, fixed and later reintroduced is still known until a new markProblems call. "
+            + "With no baseline, sinceMark=true reports everything and sinceMark is false. totalProblems, the severity counts, files and truncated then describe the new problems only, "
+            + "while knownProblems is how many pre-existing problems the baseline suppressed, counted before maxResults.",
             type = "object", outputType = CompilationProblemsResponse.class )
     public CompilationProblemsResponse getCompilationErrors(
             @ToolParam( name = "projectName", description = "The name of the specific project to check (optional, leave empty for all projects)", required = false )
@@ -367,10 +372,24 @@ public class EclipseIntegrationsMcpServer
             String resourcePath,
             @ToolParam( name = "severity", description = "Filter by severity level: 'ERROR', 'WARNING', 'INFO' or 'ALL' (default)", required = false )
             String severity, @ToolParam( name = "maxResults", type = "integer", description = "Maximum number of problems to return (default: 50)", required = false )
-            String maxResults )
+            String maxResults,
+            @ToolParam( name = "sinceMark", type = "boolean", description = "If true, report only problems not covered by the last markProblems baseline (default: false). With no baseline set, every problem is reported", required = false )
+            String sinceMark )
     {
         return codeAnalysisService.getCompilationErrors( projectName, resourcePath, severity,
-                Optional.ofNullable( maxResults ).map( Integer::parseInt ).orElse( 0 ) );
+                Optional.ofNullable( maxResults ).map( Integer::parseInt ).orElse( 0 ),
+                Optional.ofNullable( sinceMark ).map( Boolean::parseBoolean ).orElse( false ) );
+    }
+
+    @Tool( name = "markProblems", description = "Marks the current problem markers of the whole workspace in memory as a baseline for this Eclipse session: when the mark was taken and how many problems it holds of each severity. "
+            + "A later getCompilationErrors(sinceMark=true) reports only problems the baseline does not cover. "
+            + "A problem is identified by its project, file path, severity, message and JDT problem id, with multiplicity: a moved line or a marker a build recreated stays known, "
+            + "and a problem known at the mark, fixed and later reintroduced is still known until a new markProblems call. "
+            + "The mark is workspace-wide, lives for this Eclipse session and is replaced by each markProblems call.",
+            type = "object", outputType = ProblemMarkResponse.class )
+    public ProblemMarkResponse markProblems()
+    {
+        return codeAnalysisService.markProblems();
     }
 
     @Tool( name = "readProjectResource", description = "Read the content of a text resource from a specified project. "
